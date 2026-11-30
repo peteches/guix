@@ -1267,7 +1267,7 @@
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48"))
                   (cache-size 16)
-                  (max-num-seqs 16)))
+                  (max-num-seqs 16))
       ;; ==================================================================
       ;; CLIENT CONTRACT for the retrieval endpoints (ovms-embed :8094 and
       ;; ovms-rerank :8095).  Everything below is work the CLIENT must do --
@@ -1777,7 +1777,7 @@
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48"))
                   (cache-size 4)
-                  (max-num-seqs 32)))
+                  (max-num-seqs 32))
                 ;; ── OVMS reranker on the Arc Pro B70 (third instance) ────
                 ;; OpenVINO/bge-reranker-v2-m3-int8-ov on port 8095.  The
                 ;; second stage of retrieve-then-rerank: ovms-embed recalls
@@ -1940,7 +1940,7 @@
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48"))
                   (cache-size 2)
-                  (max-num-seqs 4)))
+                  (max-num-seqs 4))))
 
       ;; NOTE: the `strata' service (SC117 abliterated Qwen3.8-Flash-Next on
       ;; the B70 via SYCL/Level Zero) was RETIRED here, replaced by the OVMS
