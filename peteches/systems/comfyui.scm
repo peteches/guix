@@ -1938,9 +1938,9 @@
                  (open-firewall? #t)
                  (firewall-sources '("100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
-                                     "fd7a:115c:a6e0::/48")))
+                                     "fd7a:115c:a6e0::/48"))
                  (cache-size 2)
-                 (max-num-seqs 4)))))
+                 (max-num-seqs 4)))
 
       ;; NOTE: the `strata' service (SC117 abliterated Qwen3.8-Flash-Next on
       ;; the B70 via SYCL/Level Zero) was RETIRED here, replaced by the OVMS
