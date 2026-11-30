@@ -1265,7 +1265,7 @@
                  (open-firewall? #t)
                  (firewall-sources (list "100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
-                                     "fd7a:115c:a6e0::/48")
+                                     "fd7a:115c:a6e0::/48"))
                  (cache-size 16)
                  (max-num-seqs 16)))
       ;; ==================================================================
@@ -1775,7 +1775,7 @@
                  (open-firewall? #t)
                  (firewall-sources (list "100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
-                                     "fd7a:115c:a6e0::/48")
+                                     "fd7a:115c:a6e0::/48"))
                  (cache-size 4)
                  (max-num-seqs 32)))
                 ;; ── OVMS reranker on the Arc Pro B70 (third instance) ────
@@ -1938,7 +1938,7 @@
                  (open-firewall? #t)
                  (firewall-sources (list "100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
-                                     "fd7a:115c:a6e0::/48")
+                                     "fd7a:115c:a6e0::/48"))
                  (cache-size 2)
                  (max-num-seqs 4)))
 
