@@ -1263,11 +1263,11 @@
                  (pipeline-type "AUTO")
                  (auto-start? #t)
                  (open-firewall? #t)
-                 (firewall-sources (list "100.64.0.0/10"
+                 (firewall-sources '("100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48"))
-                 (cache-size 16)
-                 (max-num-seqs 16)))
+                  (cache-size 16)
+                  (max-num-seqs 16)))
       ;; ==================================================================
       ;; CLIENT CONTRACT for the retrieval endpoints (ovms-embed :8094 and
       ;; ovms-rerank :8095).  Everything below is work the CLIENT must do --
@@ -1773,11 +1773,11 @@
                  (task "embeddings")
                  (auto-start? #t)
                  (open-firewall? #t)
-                 (firewall-sources (list "100.64.0.0/10"
+                 (firewall-sources '("100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48"))
-                 (cache-size 4)
-                 (max-num-seqs 32)))
+                  (cache-size 4)
+                  (max-num-seqs 32)))
                 ;; ── OVMS reranker on the Arc Pro B70 (third instance) ────
                 ;; OpenVINO/bge-reranker-v2-m3-int8-ov on port 8095.  The
                 ;; second stage of retrieve-then-rerank: ovms-embed recalls
@@ -1936,11 +1936,11 @@
                  (task "rerank")
                  (auto-start? #t)
                  (open-firewall? #t)
-                 (firewall-sources (list "100.64.0.0/10"
+                 (firewall-sources '("100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48"))
-                 (cache-size 2)
-                 (max-num-seqs 4)))
+                  (cache-size 2)
+                  (max-num-seqs 4)))
 
       ;; NOTE: the `strata' service (SC117 abliterated Qwen3.8-Flash-Next on
       ;; the B70 via SYCL/Level Zero) was RETIRED here, replaced by the OVMS
@@ -1978,5 +1978,6 @@
                           (if (file-exists? "/lib64")
                               (delete-file "/lib64")
                               #f)
-                          (symlink (string-append #$glibc "/lib") "/lib64"))))))))))
+                          (symlink (string-append #$glibc "/lib") "/lib64"))))))))
+
 comfyui-os
