@@ -1263,7 +1263,7 @@
                  (pipeline-type "AUTO")
                  (auto-start? #t)
                  (open-firewall? #t)
-                 (firewall-sources '("100.64.0.0/10"
+                 (firewall-sources (list "100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48")
                  (cache-size 16)
@@ -1773,7 +1773,7 @@
                  (task "embeddings")
                  (auto-start? #t)
                  (open-firewall? #t)
-                 (firewall-sources '("100.64.0.0/10"
+                 (firewall-sources (list "100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48")
                  (cache-size 4)
@@ -1936,7 +1936,7 @@
                  (task "rerank")
                  (auto-start? #t)
                  (open-firewall? #t)
-                 (firewall-sources '("100.64.0.0/10"
+                 (firewall-sources (list "100.64.0.0/10"
                                      "fd7a:115c:a1e0::/48"
                                      "fd7a:115c:a6e0::/48")
                  (cache-size 2)
