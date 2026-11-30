@@ -1978,6 +1978,5 @@
                           (if (file-exists? "/lib64")
                               (delete-file "/lib64")
                               #f)
-                          (symlink (string-append #$glibc "/lib") "/lib64"))))))))
-
+                          (symlink (string-append #$glibc "/lib") "/lib64"))))))))))
 comfyui-os
