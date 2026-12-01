@@ -3,8 +3,9 @@
 ;;; Re-exports %dagon-channels from (peteches channels), i.e. the full routine
 ;;; channel set with guix-hpc-non-free added on top.  This file's sole purpose
 ;;; is to serve as a plain `(list …)' expression that `guix pull -C' can read;
-;;; all pins are maintained in channels.scm and referenced here via module
-;;; import, so there is exactly one copy of every commit SHA.
+;;; all pins are maintained in the top-level `peteches/channels.scm' and
+;;; referenced here via module import, so there is exactly one copy of every
+;;; commit SHA.
 ;;;
 ;;; For symlinking to ~/.config/guix/channels.scm when you want standard
 ;;; `guix pull' behavior (channels are installed into your profile), use
@@ -20,7 +21,7 @@
 ;;; channel checkout, which caused ABI mismatch crashes when the pulled guix
 ;;; version differed from the system-installed one.
 ;;;
-;;; See channels.scm for the complete pin reference.
+;;; See `peteches/channels.scm' for the complete pin reference.
 
 (use-modules (peteches channels))
 %dagon-channels

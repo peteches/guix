@@ -1,4 +1,4 @@
-;;; peteches/channels/channels.scm — %base-channels, the canonical channel set.
+;;; peteches/channels.scm — %base-channels, the canonical channel set.
 ;;;
 ;;; This is the single source of truth for all routine channel pins.
 ;;; Every other file in this directory either reuses these definitions via
