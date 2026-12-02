@@ -85,7 +85,7 @@
 ;; results it already has instead of answering "that came back empty".  The version stays at
 ;; 0.4.0 on purpose: what is deployed is already 0.4.0, so only the store path's hash moves.  Bump the commit together with the sha256
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
-(define-public ai-bots-commit "76c11be5c4f76c11be5c4f76c11be5c4f76c11be")
+(define-public ai-bots-commit "76c11be92f54b6fbbc31928b20a063cc0985c6f9")
 
 (define-public ai-bots
   (package
@@ -127,7 +127,7 @@
       ;; answers "unknown package" here, so build through a manifest holding (packages->manifest (list ai-bots))
       ;; and let the source derivation fail early; that is just as cheap, since nothing else builds.
       ;; Note a nix-base32 digest may legitimately start with '0' — it is a digit, not a "0x" prefix.
-       (sha256 (base32 "0i5pm4dak1s5jnvp1a3nzc64y043y0fhd4y9pdm1fwyb8x2zksrz"))))
+       (sha256 (base32 "1cryg274n7fxs3iffkr5jbkv14angqzppngsmjxkzm3jc5h5mhki"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
