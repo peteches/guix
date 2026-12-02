@@ -352,5 +352,6 @@ AllTalk, draws herself in ComfyUI, and drives herdr and pi sessions on this box.
    (secrets '("TIFFANY_TELEGRAM_BOT_TOKEN=/run/secrets/tiffany-telegram-token"))
    ;; Endpoints come from bots/Tiffany/config.json with ${VAR:-default} fallbacks; override the
    ;; ones you want pinned here.  Chat ids belong in `allowed-chats', not in this list.
-   (environment '("STRATA_URL=https://llm.ts.peteches.co.uk/v1"
-                  "STRATA_MODEL=lfm2"))))
+   (environment '("LLM_URL=https://llm.ts.peteches.co.uk/v1"
+                  "LLM_MODEL=Qwen3.6-35B-A3B-int4-ov"
+                  "LLM_KEY=local"))))
