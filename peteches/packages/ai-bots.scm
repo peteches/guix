@@ -85,7 +85,7 @@
 ;; results it already has instead of answering "that came back empty".  The version stays at
 ;; 0.4.0 on purpose: what is deployed is already 0.4.0, so only the store path's hash moves.  Bump the commit together with the sha256
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
-(define-public ai-bots-commit "76c11be92f54b6fbbc31928b20a063cc0985c6f9")
+(define-public ai-bots-commit "9137e4cf5c4ac3ac737be58cb933269fd5d93903")
 
 (define-public ai-bots
   (package
