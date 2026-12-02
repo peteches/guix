@@ -127,7 +127,7 @@
       ;; answers "unknown package" here, so build through a manifest holding (packages->manifest (list ai-bots))
       ;; and let the source derivation fail early; that is just as cheap, since nothing else builds.
       ;; Note a nix-base32 digest may legitimately start with '0' — it is a digit, not a "0x" prefix.
-       (sha256 (base32 "1cryg274n7fxs3iffkr5jbkv14angqzppngsmjxkzm3jc5h5mhki"))))
+       (sha256 (base32 "1ic0vsjc1f230wgs9x5ghi8w0ahmrzwxb7wrh27pwlqin162dw1k"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
