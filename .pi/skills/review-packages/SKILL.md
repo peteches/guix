@@ -5,6 +5,8 @@ compares current versions vs latest upstream without editing anything.
 This is the package half of the scheduled dependency
 review — it **never edits any file, never touches a `sha256`, and never
 triggers a rebuild.** Detection only.
+---
+description: Read-only version-freshness check for custom packages — compares current versions vs latest upstream via multiple origin checkers (github/pypi updater, tag comparison, known-source overrides, home-page proxy) without editing any file.
 
 **Usage:**
 - `review-packages` — check every deployed, non-dependency-closure package

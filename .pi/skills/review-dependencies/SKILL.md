@@ -7,6 +7,8 @@ two skills it wraps: no file edits, no `git add`/`commit`/`push`, no
 `sha256` touches, no rebuilds. Applying anything found stays a manual step
 (`/update-channels` for channels; there is no `/update-packages` apply skill
 yet — bumping a package version is a manual edit for now).
+---
+description: Single entry point for the scheduled dependency review — runs both channel and package freshness checks and merges their results into one report; report-only end to end with no file edits.
 
 **Usage:**
 - `review-dependencies` — run both checks and report a merged summary

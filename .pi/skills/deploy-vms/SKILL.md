@@ -2,6 +2,8 @@
 
 Deploys one or more VMs (or the whole fleet) via `scripts/deploy.scm`, one
 host at a time, with SSH liveness checks and a pass/fail report.
+---
+description: Deploys one or more VMs (or the whole fleet) via scripts/deploy.scm with SSH liveness checks, host filtering, and a pass/fail report — never in parallel to avoid guix-daemon thrashing.
 
 **Usage:**
 - `deploy-vms` — deploy every machine in `peteches/machines.scm`, one at a time

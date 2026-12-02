@@ -2,6 +2,8 @@
 
 Updates pinned channel commits in all `peteches/channels/*.scm` files, and
 detects any missing channel introductions requiring manual attention.
+---
+description: Updates pinned channel commits in all peteches/channels/*.scm files to latest upstream (or to a commit at least N days old), and detects missing channel introductions that require manual attention.
 
 **Usage:**
 - `update-channels` — update each channel to its latest commit
