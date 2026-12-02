@@ -256,8 +256,8 @@
                                     (home "/home/peteches")
                                     (extra-paths '("/home/peteches/.guix-home/profile/bin"
                                                    "/home/peteches/.guix-home/profile/sbin"))
-                                    (environment '("STRATA_URL=https://llm.ts.peteches.co.uk/v1"
-                                                   "STRATA_MODEL=lfm2"
+                                    (environment '("LLM_URL=https://llm.ts.peteches.co.uk/v1"
+                                                   "LLM_MODEL=Qwen3.6-35B-A3B-int4-ov"
                                                    "TIFFANY_WORKSPACE=/home/peteches/area_51/aiBots"
                                                    ;; The engine she answers on (bots/Tiffany/host.mjs +
                                                    ;; docs/rearchitecture-on-pi-durable.md §6 Phase 1). `durable` makes
