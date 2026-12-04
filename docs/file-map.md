@@ -97,26 +97,18 @@ Shared fragments — imported by host configs and composed into `base-packages` 
 | `git-hooks/` | Git hook scripts (pre-commit) |
 | `git-ignore.txt` | Git global ignore patterns |
 
-### `peteches/channels/`
+### `channels.scm`
 
-Three files. All routine channel pins live in a single module
-(`channels.scm`); `manual.scm` re-exports it for `guix pull -C`. The
-`critical-grind` channel has its own dedicated entry because it needs SSH
-agent authentication and is deliberately not shared with routine pulls.
-Prefer updating pins via the `/update-channels` skill (it edits all relevant
-files).
+A single file at repo root with all channel pins. Loads via `guix repl -L .' as a Guile module exporting `%base-channels` and `%dagon-channels`. All routine pins live here; the critical-grind channel (requiring SSH agent auth) is included too since consolidation eliminated the separate file.
 
-| File | Purpose |
+There is no `manual.scm`, no `critical-grind.scm`, no `base.scm`, no `dagon.scm` — just one file. Updates are done via the `/update-channels` skill (it edits `channels.scm`).
+
+| Field | Value |
 |---|---|
-| `channels.scm` | **Single source of truth** for all routine channel pins. Exports `%base-channels` and `%dagon-channels` as Guile modules. Used by nyarlothotep, dagon's home config, and system configs that import `(peteches channels)`. Pinned: sops-guix, guix-science, guix-science-nonfree, nonguix, guix. |
-| `manual.scm` | Thin wrapper — uses `(peteches channels)` to re-export `%dagon-channels` as a plain `(list …)` expression for `guix pull -C` or symlinking to `~/.config/guix/channels.scm`. Contains no independent pin data; if you edit it, you're editing comments. |
-| `critical-grind.scm` | The `critical-grind` channel's own dedicated entry — a private GitHub repo fetched over SSH, deliberately **not** in `channels.scm`/`manual.scm`; only machines that load the read-only deploy key into an agent should pull it. Exports both a module (`(peteches channels critical-grind)`) and a bare list form. No channel introduction: commits are unauthenticated. |
+| `%base-channels` | sops-guix, guix-science, guix-science-nonfree, nonguix, guix, critical-grind |
+| `%dagon-channels` | `%base-channels` + guix-hpc-non-free (no channel introduction) |
 
-No more `base.scm`/`dagon.scm`/`deploy-critical-grind.scm` duplication. There
-used to be three files all copying the same commit SHAs by hand, with nothing
-enforcing agreement between them — we just proved that caused ABI mismatch
-crashes when the system-installed guix version diverged from the pins. Now
-every routine pin has exactly one copy, imported programmatically where needed.
+The critical-grind channel is included in the same file now that the separate-file approach has been retired. Its private GitHub repo still requires SSH agent authentication — only CI and claude-workstation load the deploy key into an ssh-agent.
 
 
 ### `peteches/packages/`
@@ -276,7 +268,7 @@ Home service *types*, folded in from the retired `peteches` channel.
 | `docs/rules-lawyer-loop-plan.org` | **Unimplemented plan** — fix for the rules-lawyer bot's "Stopped after N tool iterations" failure (missing `systems/**/AGENTS.md` in the package + no forced final answer in the bot harness) |
 | `docs/openvino-think-budget.md` | **Post-mortem, nothing deployed; HISTORICAL since 2026-11-26** (dated postscript at the top) — why the LFM2.5 `llm` provider returns an empty answer when the model's `<think>` block never closes, and the two mechanisms that were built and measured to fix it (streamer-abort + forced-close re-prompt; xgrammar-constrained decoding) and why both were removed. Includes what was ruled out (sampling, prompt size to 64k, multi-turn structure, `apply_chat_template`, a replay of the actual failing session) and how to classify a recurrence from the Loki log. The shim it analyses is deleted and the think-budget problem did not carry over to Qwen3.6, but its log-classification recipe is still cited by `peteches/home/modules/pi.scm`'s livelock post-mortem |
 | `docs/koboldcpp-vulkan-lfm2.md` | **Validated fallback, not adopted; RULED OUT for agent work by the 2026-11-26 postscript** — running LFM2.5-24B GGUF on the Arc Pro B70 through `koboldcpp-nocuda-bin`'s Vulkan backend, which is the only local path with an engine-enforced reasoning budget. Measured VRAM/load/throughput against the OpenVINO int8 service, the two quants compared, the flags that matter (`--usevulkan --jinja`), and the VRAM reason the two cannot coexist. The postscript re-tested both LFM2.5 Q4_K_M and Qwen3.6 Q4_K and records that the missing GPU-resident prefix cache makes koboldcpp unusable for multi-turn agent work regardless of model (99 min / 48 requests unfinished vs 62 s on OVMS), plus that `--contextsize 163840` copied from the CUDA config is wrong for the B70 |
-| `.pi/skills/update-channels/` | Skill for updating pinned channel commits across all `peteches/channels/*.scm` files |
+| `.pi/skills/update-channels/` | Skill for updating pinned channel commits across all `channels.scm` files |
 | `.pi/skills/deploy-vms/` | The fleet-deploy skill `docs/fleet-deployment.org` mandates for anything touching more than one host |
 | `.pi/skills/wireguard-socks5/` | claude-workstation's split-tunnel + SOCKS5 runbook; account-agnostic since Claude left that box |
 | `.pi/agents/` | Repo-local pi subagents (`guix-validator`, `secrets-sentinel`, `service-reviewer`, `vm-auditor`) — see AGENTS.md's "Subagent workflow" section |
@@ -310,7 +302,7 @@ profile uses it), `peteches/services/transcriber.scm` embeds
 `transcriber-server.py`/`transcriber-diarizer.py` via `local-file` (comfyui's
 `system.drv` only), and the various `configs/pi`, `configs/hypr`,
 `configs/matugen`, `configs/dms/plugins`, `configs/claude` and
-`peteches/channels/manual.scm` embeds in `peteches/home/` affect the
+`channels.scm` embeds in `peteches/home/` affect the
 respective home environments. `docs/` is not embedded anywhere —
 `grep -rn 'local-file\|plain-file\|computed-file' peteches/` is the
 up-to-date inventory.
@@ -395,7 +387,7 @@ Non-Scheme assets under `configs/` are located via `repo-directory` /
 `source-path` from `(peteches repository)`, which searches `%load-path` —
 never by relative path, which would break under `-L .` and in worktrees.
 
-## Channels (`peteches/channels/`)
+## Channels (`channels.scm`)
 
 `base.scm` exports `%base-channels` — pinned: `sops-guix`, `guix-science`,
 `guix-science-nonfree`, `nonguix`, `guix` itself.
@@ -415,14 +407,14 @@ service type is just editing the file.
 a channel supplying `(critical-grind packages campaign)` and
 `(critical-grind services campaign)`. It has **no channel introduction**, so
 commits are not signature-verified and every pull warns. Releasing a new
-version of the app is a single commit bump in `critical-grind.scm` —
+version of the app is a single commit bump in `channels.scm` —
 `scripts/bump-channel.sh` updates it — and there is nothing to build by hand.
 and there is nothing to build by hand.
 
 It is a **private GitHub repo fetched over SSH**
 (`git@github.com:peteches/critical-grind-battlefronts.git`). That is why it
-lives in its own dedicated file (`critical-grind.scm`) rather than in
-`base.scm`/`manual.scm`: `guix/git.scm` authenticates git fetches with
+lives in its own dedicated file (`channels.scm`) rather than
+`channels.scm`: `guix/git.scm` authenticates git fetches with
 `(%make-auth-ssh-agent)` and nothing else — it never reads `~/.ssh/config` or a
 key file — so an `ssh://` channel URL requires the key loaded in an agent, and
 only machines that load the read-only deploy key into an agent (the CI deploy
@@ -436,8 +428,8 @@ pins. The `/update-channels` skill edits them there, and other files import
 programmatically via `#:use-module`. No more manual synchronization or drift.
 
 For `guix pull -C` or symlinking to `~/.config/guix/channels.scm`, use
-**`manual.scm`** (the thin wrapper). For standard `guix pull`, it works directly
-because guix installs channel modules into your profile automatically — the old
+**`channels.scm`**.  For standard `guix pull` this works directly because
+guix installs channel modules into your profile automatically — the old
 setup needed `guix pull -C` plus explicit `-L` flags for every channel, which
 caused ABI mismatches when the pulled guix version differed from the system one.
 

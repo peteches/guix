@@ -77,7 +77,7 @@
   ;; deprecation message itself names.
   ;; The load failure seen here historically was not the import but a drifted
   ;; local guix (64d4de2, where the package itself moved to
-  ;; rust-apps) -- fixed by `guix pull -C peteches/channels/manual.scm`, which
+  ;; rust-apps) -- fixed by `guix pull --channels channels.scm`, which
   ;; also brought the sops/guix-science/nonguix channels this file needs.
   ;; Use the profile guix, not the system one: PATH here resolves to
   ;; /run/current-system/profile/bin/guix, still at the off-pin commit.

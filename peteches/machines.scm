@@ -264,7 +264,7 @@
 
 ;; The critical-grind VMs depend on the `critical-grind' channel -- a private
 ;; GitHub repo fetched over SSH that is only pulled on machines that load the
-;; read-only deploy key into an ssh-agent (see peteches/channels/).  Their
+;; read-only deploy key into an ssh-agent (see channels.scm).  Their
 ;; system modules therefore cannot load on a host without the channel, so the
 ;; machines are defined conditionally: #f when the channel is unavailable, and
 ;; excluded from %all-machines.  This keeps (peteches machines) -- and hence

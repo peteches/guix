@@ -1,9 +1,9 @@
 # update-channels
 
-Updates pinned channel commits in all `peteches/channels/*.scm` files, and
+Updates pinned channel commits in all `channels.scm` files, and
 detects any missing channel introductions requiring manual attention.
 ---
-description: Updates pinned channel commits in all peteches/channels/*.scm files to latest upstream (or to a commit at least N days old), and detects missing channel introductions that require manual attention.
+description: Updates pinned channel commits in all channels.scm files to latest upstream (or to a commit at least N days old), and detects missing channel introductions that require manual attention.
 
 **Usage:**
 - `update-channels` — update each channel to its latest commit
@@ -15,7 +15,7 @@ This is a repository-only skill. Run it from the repo root (`~/area_51/guix`).
 
 ## Step 1 — Parse all channel files
 
-Read every `peteches/channels/*.scm` file and extract channel definitions. For each file, collect every `(channel ...)` form that has a `url` field. Record:
+Read every `channels.scm` file and extract channel definitions. For each file, collect every `(channel ...)` form that has a `url` field. Record:
 
 | Field          | Notes                                                         |
 |----------------|---------------------------------------------------------------|
@@ -36,7 +36,7 @@ Fetch each distinct `(url, branch)` pair **exactly once**, then apply the
 result to every parsed entry that shares that key — regardless of how many
 files or channel names reference it. With the current channel set this is
 up to ~15 file-occurrences (7 channels × up to 3 files each, once `base.scm`,
-`dagon.scm`, and `manual.scm` are all counted) collapsed into at most 7
+`dagon.scm`, and `channels.scm` are all counted) collapsed into at most 7
 fetches. Build a cache keyed by `(url, branch)` before starting Case A/B
 below, and consult/populate it instead of fetching per-occurrence.
 
@@ -169,12 +169,12 @@ guile -L /home/peteches/area_51/guix -c '(use-modules (peteches channels base))'
 guile -L /home/peteches/area_51/guix -c '(use-modules (peteches channels dagon))'
 ```
 
-**Plain-list file** (`manual.scm`):
+**Plain-list file** (`channels.scm`):
 
 This file uses Guix record macros (`channel`, `make-channel-introduction`, etc.) and cannot be evaluated by bare `guile` — it requires the full Guix environment. Validate it with a paren-balance check only (already done in Step 5), plus a read-only syntax parse:
 
 ```bash
-guile -c '(call-with-input-file "/home/peteches/area_51/guix/peteches/channels/manual.scm"
+guile -c '(call-with-input-file "/home/peteches/area_51/guix/channels.scm"
             (lambda (port) (let loop () (let ((x (read port))) (unless (eof-object? x) (loop))))))'
 ```
 

@@ -1,9 +1,9 @@
 # review-channels
 
-Report-only freshness check across every `peteches/channels/*.scm` file;
+Report-only freshness check across every `channels.scm` file;
 compares current pinned commits vs latest upstream without editing anything.
 ---
-description: Read-only freshness check across every peteches/channels/*.scm file — compares current pinned commits vs latest upstream and detects missing channel introductions; never edits any file.
+description: Read-only freshness check across every channels.scm file — compares current pinned commits vs latest upstream and detects missing channel introductions; never edits any file.
 This is the channel half of the scheduled dependency review — it **never edits
 any file**, never touches commit pins, and never adds a channel
 introduction. To actually apply an update, use `/update-channels`.
@@ -17,7 +17,7 @@ This is a repository-only skill. Run it from the repo root (`~/area_51/guix`).
 
 ## Step 1 — Parse all channel files
 
-Read every `peteches/channels/*.scm` file and extract channel definitions. For
+Read every `channels.scm` file and extract channel definitions. For
 each file, collect every `(channel ...)` form that has a `url` field. Record:
 
 | Field          | Notes                                                       |
@@ -30,7 +30,7 @@ each file, collect every `(channel ...)` form that has a `url` field. Record:
 | `file`         | absolute path to the `.scm` file containing this entry        |
 
 Because `dagon.scm` re-exports channels from `base.scm` via `%base-channels`,
-and `manual.scm` duplicates the same set again, a given `(url, branch)` pair
+and `channels.scm` duplicates the same set again, a given `(url, branch)` pair
 typically appears in **all three** files. Record every occurrence — the
 report should show each file — but do not fetch per-occurrence (see Step 2).
 
@@ -56,7 +56,7 @@ Store the result in the cache under that `(url, branch)` key, then apply it
 to **every** parsed entry (across all three channel files) that shares the
 same key. With the current channel set this turns what would be up to ~15
 `git ls-remote` calls (7 channels × up to 3 files each once `base.scm`,
-`dagon.scm`, and `manual.scm` are all counted) into at most 7 — one per
+`dagon.scm`, and `channels.scm` are all counted) into at most 7 — one per
 distinct channel. No cloning is needed for this step.
 
 If a fetch fails (network error, unreachable remote), record the entry's
@@ -96,7 +96,7 @@ entry (all files, all channels):
 |---------|------|----------------|----------------|--------|
 | nonguix | base.scm | `bf39542c` | `bf39542c` | up to date |
 | nonguix | dagon.scm | `bf39542c` | `bf39542c` | up to date |
-| nonguix | manual.scm | `bf39542c` | `bf39542c` | up to date |
+| nonguix | channels.scm | `bf39542c` | `bf39542c` | up to date |
 | guix    | base.scm | `dd3e59ad` | `a1b2c3d4` | **update available** |
 
 Use 8-character abbreviated hashes. `status` is one of: `up to date`,
@@ -107,6 +107,6 @@ the table, but there's no drift to flag).
 Follow the table with a short list of any introduction concerns from Step 3.
 
 Do **not** run `git add`, `git commit`, `git push`, or edit any
-`peteches/channels/*.scm` file. This skill is read-only end to end — if the
+`channels.scm` file. This skill is read-only end to end — if the
 report shows updates available, tell the user to run `/update-channels` to
 apply them.

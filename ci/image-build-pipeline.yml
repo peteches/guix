@@ -50,7 +50,7 @@ resources:
     branch: main
     paths:
     - peteches/systems/plane.scm
-    - peteches/channels/channels-nug.scm
+    - channels.scm
     - ci/tasks/build-vm-image.yml
     - ci/tasks/generate-age-key.yml
 
@@ -61,7 +61,7 @@ resources:
     branch: main
     paths:
     - peteches/systems/prometheus.scm
-    - peteches/channels/channels-nug.scm
+    - channels.scm
     - ci/tasks/build-vm-image.yml
     - ci/tasks/generate-age-key.yml
 
@@ -72,7 +72,7 @@ resources:
     branch: main
     paths:
     - peteches/systems/claude-workstation.scm
-    - peteches/channels/channels-nug.scm
+    - channels.scm
     - ci/tasks/build-vm-image.yml
     - ci/tasks/generate-age-key.yml
 
@@ -85,7 +85,7 @@ resources:
     - peteches/systems/agents.scm
     - peteches/services/rules-lawyer.scm
     - peteches/services/sillytavern.scm
-    - peteches/channels/channels-nug.scm
+    - channels.scm
     - ci/tasks/build-vm-image.yml
     - ci/tasks/generate-age-key.yml
 

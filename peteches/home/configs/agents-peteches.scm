@@ -86,7 +86,7 @@
 ;;;
 ;;; CHANNELS, and the one thing a reader should know about them: the
 ;;; constructor pins ~/.config/guix/channels.scm to
-;;; peteches/channels/manual.scm -- the full six-channel set.  That file
+;;; channels.scm -- the full six-channel set.  That file
 ;;; contains the private `critical-grind' channel, fetched over ssh, and
 ;;; (guix git) authenticates ssh:// channels ONLY through an ssh agent
 ;;; ((%make-auth-ssh-agent), never ~/.ssh/config or a key file): agents has no

@@ -7,7 +7,7 @@
 ;;     https://git.ts.peteches.co.uk/git/critical-grind-campaign.git
 ;;     modules (critical-grind packages campaign) / (critical-grind services campaign)
 ;;
-;; pinned in peteches/channels/*.scm like every other channel.  Shipping a new
+;; pinned in channels.scm like every other channel.  Shipping a new
 ;; version of the app is therefore a channel commit bump here, not an edit to
 ;; this file.  See that repository's guix/README.org for the build details.
 ;;

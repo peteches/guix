@@ -166,8 +166,8 @@ run:
     # No more drift between CI (which had nonguix@bf39542 vs channels@ee118ce)
     # and manual testing, which caused silent miscompilations.
     # Extract commit SHAs via awk from channels.scm's canonical module definition.
-    NONGUIX_COMMIT=$(awk '/\(name.*nonguix/{found=1; next} found{if(/^\)/){found=0}else if(/\(commit "/&&!(done)){split($0,a,"\""); print a[2]; done=1}}' repo/peteches/channels/channels.scm)
-    GUIX_SCIENCE_NONFREE_COMMIT=$(awk '/\(name.*guix-science-nonfree/{found=1; next} found{if(/^\)/){found=0}else if(/\(commit "/&&!(done)){split($0,a,"\""); print a[2]; done=1}}' repo/peteches/channels/channels.scm)
+    NONGUIX_COMMIT=$(awk '/\(name.*nonguix/{found=1; next} found{if(/^\)/){found=0}else if(/\(commit "/&&!(done)){split($0,a,"\""); print a[2]; done=1}}' repo/channels.scm)
+    GUIX_SCIENCE_NONFREE_COMMIT=$(awk '/\(name.*guix-science-nonfree/{found=1; next} found{if(/^\)/){found=0}else if(/\(commit "/&&!(done)){split($0,a,"\""); print a[2]; done=1}}' repo/channels.scm)
     [ -z "$NONGUIX_COMMIT" ] && NONGUIX_COMMIT="ee118ce90d55c9d80af11295f28d6f971369161c"
     [ -z "$GUIX_SCIENCE_NONFREE_COMMIT" ] && GUIX_SCIENCE_NONFREE_COMMIT="766a8138ad450832807cde1330ac66b88c40c06d"
 

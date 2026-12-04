@@ -31,13 +31,13 @@ Any `.scm` file changed under `peteches/` (systems, home/modules, home/services,
    done
    ```
 
-4. **Some modules need extra `-L` checkouts.** `(nongnu ...)`, `(sops ...)`, `(guix-science-nonfree ...)` come from dependency channels pinned in `peteches/channels/base.scm`. If you don't have local checkouts of those channels available (pass extra `-L` paths if the task description names them), a failure that's specifically an unresolved import from one of those namespaces (e.g. `no code for module (nonguix packages nvidia)`) is an environment gap, not a bug in the change under review — say so explicitly, don't report it as a failure of the change. Anything else that fails is real.
+4. **Some modules need extra `-L` checkouts.** `(nongnu ...)`, `(sops ...)`, `(guix-science-nonfree ...)` come from dependency channels pinned in `channels.scm`. If you don't have local checkouts of those channels available (pass extra `-L` paths if the task description names them), a failure that's specifically an unresolved import from one of those namespaces (e.g. `no code for module (nonguix packages nvidia)`) is an environment gap, not a bug in the change under review — say so explicitly, don't report it as a failure of the change. Anything else that fails is real.
 
 5. **Real builds need the daemon.** `guix build`/`guix system build` need a store connection; `--dry-run` doesn't help without one. Check `ls /var/guix/daemon-socket/socket` before attempting a real build, and don't claim a build was validated if it wasn't actually attempted.
 
-6. **`peteches/channels/manual.scm`** ends in a bare `(list …)` and uses Guix record macros, so bare `guile` can't load it either — use a read-only parse instead:
+6. **`channels.scm`** ends in a bare `(list …)` and uses Guix record macros, so bare `guile` can't load it either — use a read-only parse instead:
    ```bash
-   guile -c '(call-with-input-file "peteches/channels/manual.scm"
+   guile -c '(call-with-input-file "channels.scm"
                (lambda (p) (let loop () (unless (eof-object? (read p)) (loop)))))'
    ```
 

@@ -1,6 +1,6 @@
 ;; peteches/packages/gnupg.scm
 ;;
-;; At the guix channel commit pinned by peteches/channels/*.scm
+;; At the guix channel commit pinned by channels.scm
 ;; (b13c7c02b5f6d635e123f863227aa32ac64e3498), upstream Guix's `gnupg'
 ;; package only has two versions: 1.4.23 (the ancient 1.x line) and 2.5.20 --
 ;; an explicit development/test snapshot per its own startup banner, with no

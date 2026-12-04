@@ -11,7 +11,7 @@ per-host `guix home` environments.
 > `make-vm-os` keyword, the VM baseline, and the firewall / offload / age-key
 > conventions. Every other system config is a thin instance of it. Then
 > [`peteches/machines.scm`](peteches/machines.scm) + [`scripts/deploy.scm`](scripts/deploy.scm)
-> for the deploy path, and [`peteches/channels/base.scm`](peteches/channels/base.scm) for
+> for the deploy path, and [`channels.scm`](channels.scm) for
 > the channel model.
 
 ---
@@ -26,7 +26,7 @@ per-host `guix home` environments.
 | `peteches/home/services/` | Reusable home service *types* (aws, desktop, emacs, firefox, git, hyprland, mako, mpv, nyxt, wofi, …) |
 | `peteches/services/` | Reusable system service *types* (~32: alloy, caddy, comfyui, concourse, firewall, grafana, loki, pihole, prometheus, restic, tailscale, vault, vllm, …) |
 | `peteches/packages/` | Package definitions (~90 files, incl. large node/python dep-closure files: mermaid-deps 2.6 MB, seerr-deps 1.9 MB) |
-| `peteches/channels/` | Channel lock files (5 — see [Channels](#channels)) |
+| `channels.scm` | Channel lock files (5 — see [Channels](#channels)) |
 | `peteches/machines.scm` | `%all-machines` — 21 `machine` records pairing OS configs with SSH details; single source of truth for deploys |
 | `peteches/repository.scm` | `source-path` / `repo-directory` — resolve repo assets via `%load-path` |
 | `peteches/build/mesa-utils.scm` | Build-system helper (`patch-wrap-file`) |
@@ -150,9 +150,9 @@ skill is the preferred route.
 |---|---|---|
 | `channels/base.scm` | `%base-channels`: sops-guix, guix-science, guix-science-nonfree, nonguix, guix | **THE REFERENCE.** All have channel introductions. Trailing bare `%base-channels` doubles as a plain list for `guix pull -C`. |
 | `channels/dagon.scm` | `%dagon-channels` = base + guix-hpc-non-free | HPC channel has **no introduction** (unverified commits). |
-| `channels/manual.scm` | mirrors dagon (6 channels) | Full plain list for `guix pull -C` / `~/.config/guix/channels.scm` symlink. |
-| `channels/critical-grind.scm` | critical-grind only | **Deliberately separate**: private repo over SSH; guix authenticates git fetches with ssh-agent only, so only machines loading the deploy key pull it. No introduction. Bare list. |
-| `channels/deploy-critical-grind.scm` | base + critical-grind (6) | For operator machines doing interactive work on the campaign VM; duplicates rather than imports. |
+| `channels.scm` | mirrors dagon (6 channels) | Full plain list for `guix pull -C` / `~/.config/guix/channels.scm` symlink. |
+| `channels.scm` | critical-grind only | **Deliberately separate**: private repo over SSH; guix authenticates git fetches with ssh-agent only, so only machines loading the deploy key pull it. No introduction. Bare list. |
+| `channels.scm` | base + critical-grind (6) | For operator machines doing interactive work on the campaign VM; duplicates rather than imports. |
 
 `scripts/bump-channel.sh <sha>` updates the critical-grind pin in both files that carry
 it (bumping only one silently shipped a stale commit for generations — a documented gap).

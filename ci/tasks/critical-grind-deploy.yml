@@ -118,16 +118,16 @@ run:
     # in its tree (nonguix's nongnu/packages/game-client.scm, an unrelated
     # guix-science package, etc.) that crashed evaluation despite having
     # nothing to do with critical-grind-campaign-os. A real `guix pull'
-    # against deploy-critical-grind.scm builds one consistent generation
+    # against channels.scm builds one consistent generation
     # instead, and PATH is updated to use it -- exactly what a human
     # operator does by hand (see guix/README.org's manual release steps).
     export PATH="$(dirname "$WORKER_GUIX"):$PATH"
-    guix pull -C guix-repo/peteches/channels/deploy-critical-grind.scm
+    guix pull -C guix-repo/channels.scm
     hash guix
     export PATH="$HOME/.config/guix/current/bin:$PATH"
     hash guix
 
-    APP_COMMIT=$(grep -oP '\(commit "\K[0-9a-f]{40}' guix-repo/peteches/channels/critical-grind.scm)
+    APP_COMMIT=$(grep -oP '\(commit "\K[0-9a-f]{40}' guix-repo/channels.scm)
     echo "=== deploying critical-grind at $APP_COMMIT ==="
 
     # ── credential #2: write to %deploy-identity's fallback path ──────────

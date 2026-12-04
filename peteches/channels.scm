@@ -1,56 +1,9 @@
-;;; peteches/channels.scm — %base-channels, the canonical channel set.
+;;; channels.scm — all channel pins, single source of truth.
 ;;;
-;;; This is the single source of truth for all routine channel pins.
-;;; Every other file in this directory either reuses these definitions via
-;;; #:use-module or, like manual.scm, provides a bare list form for guix pull -C
-;;; by calling out to this module.
-;;;
-;;; CHANNEL SETS
-;;;
-;;;   %base-channels       Verified by channel introduction (OpenPGP fingerprint).
-;;;                        Used by nyarlothotep, all VMs, and everything except
-;;;                        dagon's desktop.
-;;;
-;;;   %dagon-channels      = %base-channels + guix-hpc-non-free.
-;;;                        Used by dagon's home config.  guix-hpc-non-free has
-;;;                        no channel introduction — its commits are not
-;;;                        signature-verified (see .guix-channel on that repo).
-;;;
-;;; PINS AND UPDATES
-;;;
-;;; Channels are pinned by commit + verified by channel introduction.
-;;; The introduction is a property of the channel, not of the pin — change
-;;; the commit on an update, never the introduction.
-;;;
-;;; `guix' is pinned here too, so `guix pull' with these channels replaces
-;;; the default guix channel rather than adding to it.
-;;;
-;;; There used to be a `peteches' channel here (codeberg.org/peteches/guix-
-;;; channel) supplying (peteches packages …), (peteches home services …) and
-;;; (peteches services …). Codeberg's ToS changed to prohibit AI-generated
-;;; code, and since this repo is now developed with Claude Code, that channel
-;;; was folded back into this repo — those modules now live under
-;;; peteches/packages/, peteches/home/services/ and peteches/services/ here,
-;;; loaded via `-L .' like everything else. No channel pin, no re-pinning
-;;; step: editing a service type is just editing the file.
-;;;
-;;; The `critical-grind' channel (the Critical Grind application repo) is
-;;; deliberately NOT here.  It lives in its own dedicated file,
-;;; peteches/channels/critical-grind.scm, because the repo is private on
-;;; GitHub and fetched over SSH -- guix authenticates git fetches with
-;;; (%make-auth-ssh-agent) alone, so only machines that load that deploy
-;;; key into an agent (the CI deploy task; optionally claude-workstation)
-;;; should pull it, rather than exposing every machine's routine `guix
-;;; pull' to a channel it can't authenticate.
-;;;
-;;; DEPENDENCIES
-;;;
-;;; `guix-science-nonfree' declares `guix-science' and `guix-past' as
-;;; dependencies in its `.guix-channel' file.  Guix resolves these
-;;; transitively during `guix pull', so they need not appear in your local
-;;; channels list — guix will fetch them automatically.  This is one reason
-;;; switching from `guix pull -C' to standard `guix pull' helps: transitive
-;;; deps resolve automatically instead of needing manual tracking.
+;;; This is a Guile module loaded via `guix repl -L .' or `guix repl -L .
+;;; -- eval '...'.  It does NOT support `guix pull -C' because that mode
+;;; strips `use-modules'.  For standard `guix pull' symlink this file to
+;;; `~/.config/guix/channels.scm'.
 
 (define-module (peteches channels)
   #:use-module (guix channels)
@@ -70,23 +23,21 @@
       "0bbaf1fdd25266c7df790f65640aaa01e6d2dbc9"
       (openpgp-fingerprint
        "8D10 60B9 6BB8 292E 829B  7249 AED4 1CC1 93B7 01E2"))))
-   ;; Guix-Science (free)
    (channel
     (name 'guix-science)
     (url "https://codeberg.org/guix-science/guix-science.git")
     (branch "master")
-    (commit "f8b5232a16643ac3fdedc3c2c071b674da823b35")
+    (commit "147f797f9d257216a008772ea87cce8777aed350")
     (introduction
      (make-channel-introduction
       "b1fe5aaff3ab48e798a4cce02f0212bc91f423dc"
       (openpgp-fingerprint
        "CA4F 8CF4 37D7 478F DA05  5FD4 4213 7701 1A37 8446"))))
-   ;; Guix-Science (non-free)
    (channel
     (name 'guix-science-nonfree)
     (url "https://codeberg.org/guix-science/guix-science-nonfree.git")
     (branch "master")
-    (commit "766a8138ad450832807cde1330ac66b88c40c06d")
+    (commit "087531b56e718fb9a9b169fc9be5155f44d5d755")
     (introduction
      (make-channel-introduction
       "58661b110325fd5d9b40e6f0177cc486a615817e"
@@ -96,7 +47,7 @@
     (name 'nonguix)
     (url "https://gitlab.com/nonguix/nonguix.git")
     (branch "master")
-    (commit "ee118ce90d55c9d80af11295f28d6f971369161c")
+    (commit "c34986e6b23c50844cf7153596322a1e89714640")
     (introduction
      (make-channel-introduction
       "897c1a470da759236cc11798f4e0a5f7d4d59fbc"
@@ -104,19 +55,18 @@
        "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5"))))
    (channel
     (name 'guix)
-    (url "https://codeberg.org/guix/guix.git")
+    (url "https://git.guix.gnu.org/guix.git")
     (branch "master")
-    (commit "c947335d508e5cde9464b1102bc7fbcfa835d883")
-    (introduction
-     (make-channel-introduction
-      "199fd26ab26cebcb39e844fe4ff9bea9bc"
-      (openpgp-fingerprint
-       "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA"))))))
+    (commit "75f5915409a6343ce3d0803d2d469fe3b7aad2ff"))
+   (channel
+    (name 'critical-grind)
+    (url "git@github.com:peteches/critical-grind-battlefronts.git")
+    (branch "main")
+    (commit "88d3d4c85801c7cc0ec2694b5a9d858e9e128c18"))))
 
 ;; Full channel set — inherits %base-channels and adds guix-hpc-non-free.
 ;; guix-hpc-non-free lacks a channel introduction, so its commits are not
-;; signature-verified (unlike every channel above).  This is a known
-;; limitation inherited from upstream.
+;; signature-verified (unlike every channel above).
 (define %dagon-channels
   (append
    %base-channels

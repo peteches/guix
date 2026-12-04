@@ -22,8 +22,8 @@
 
 ## What is ALREADY DONE (do not redo)
 - `uv` fix: `peteches/systems/comfyui.scm:78` now uses `((gnu packages rust-apps) #:select (uv))` (was `build-tools`). Confirmed in repo.
-- `guix pull -C peteches/channels/manual.scm` was run on agents → **agents' guix is now `87bc27df3cc0a30004131159b7fb1e1161f0b454`** (was `64d4de2`). `~/.config/guix/current/bin/guix` reports `87bc27d`.
-- **`~/.config/guix/channels.scm` was re-pointed** from a stale store symlink (old target: `/gnu/store/8rcl7scvrq13b8sicidsi3b2nlndizpy-manual.scm`, which pinned guix `b13c7c0` + nonguix `caa8c0b`) to the **repo's** `~/area_51/guix/peteches/channels/manual.scm` (guix `87bc27d` + nonguix `ee118ce90d55c9d80af11295f28d6f971369161c`). Revert if needed by re-symlinking to the old store target.
+- `guix pull -C channels.scm` was run on agents → **agents' guix is now `87bc27df3cc0a30004131159b7fb1e1161f0b454`** (was `64d4de2`). `~/.config/guix/current/bin/guix` reports `87bc27d`.
+- **`~/.config/guix/channels.scm` was re-pointed** from a stale store symlink (old target: `/gnu/store/8rcl7scvrq13b8sicidsi3b2nlndizpy-manual.scm`, which pinned guix `b13c7c0` + nonguix `caa8c0b`) to the **repo's** `~/area_51/guix/channels.scm` (guix `87bc27d` + nonguix `ee118ce90d55c9d80af11295f28d6f971369161c`). Revert if needed by re-symlinking to the old store target.
 - The **nonguix blocker is FIXED**: `(nongnu packages linux)` loads OK against guix `87bc27d` + nonguix `ee118ce` (that checkout's `linux` → `linux-libre-7.3`, which guix `87bc27d` has). `comfyui.scm:192` uses `#:kernel linux` (nonguix).
 - openvino + openvino-genai are already in the store on **both** agents and comfyui:
   - `/gnu/store/dr6gkjx88by6sq9ngbw0b2l3krycrcd7-openvino-2026.4.1` (176M)
@@ -116,7 +116,7 @@ export LD_LIBRARY_PATH="$OV/runtime/lib/intel64:$ZELOADER/lib:$ZEDRIVER/lib:$ZLI
 - `peteches/services/openvino.scm` (service type; `auto-start? #f` — deploy won't auto-start it)
 - `peteches/services/openvino-server.py`, `openvino-test.py` (co-located; server is FastAPI/uvicorn, loopback-only by default)
 - `peteches/systems/comfyui.scm` (system config; `#:kernel linux` nonguix, `uv` from rust-apps)
-- `peteches/channels/manual.scm` (channel pins: guix `87bc27d`, nonguix `ee118ce`)
+- `channels.scm` (channel pins: guix `87bc27d`, nonguix `ee118ce`)
 
 ## Do NOT
 - Do not re-verify the nonguix fix (it's confirmed working).

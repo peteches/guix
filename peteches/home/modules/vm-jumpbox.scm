@@ -283,7 +283,7 @@ home services for this account."
       (simple-service 'guix-pull-channels
                       home-files-service-type
                       (list (list ".config/guix/channels.scm"
-                                  (local-file (source-path "peteches/channels/manual.scm")))))
+                                  (local-file (source-path "channels.scm")))))
       ;; Declarative known_hosts for the repos this account clones over SSH,
       ;; written to ~/.ssh/known_hosts2 so a non-interactive git clone can
       ;; verify github.com / codeberg.org / git.peteches.co.uk without a TTY.

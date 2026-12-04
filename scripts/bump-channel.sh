@@ -5,8 +5,8 @@ set -euo pipefail
 # commit.
 #
 ;;; This is the sole pin for the critical-grind channel.  The old setup kept a
-;;; duplicate in deploy-critical-grind.scm which caused a real bug: after
-;;; bumping only critical-grind.scm, every CI deploy build would silently
+;;; duplicate in channels.scm which caused a real bug: after
+;;; bumping only channels.scm, every CI deploy build would silently
 ;;; continue using the stale July 2026 commit from the un-updated deploy file,
 ;;; with no error at any layer.
 #
@@ -20,7 +20,7 @@ fi
 COMMIT="$1"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
-CHANNEL_FILE="$REPO_ROOT/peteches/channels/critical-grind.scm"
+CHANNEL_FILE="$REPO_ROOT/channels.scm"
 
 if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
     echo "error: '$COMMIT' does not look like a full 40-character git SHA" >&2
