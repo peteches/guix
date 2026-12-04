@@ -3541,11 +3541,23 @@ plus @file{<pi agent dir>/mcp.json} for pi-specific overrides.")
   (package
     (name "node-earendil-works-chord")
     (version "1.6.0")
-    (source (local-file "/home/peteches/area_51/guix/chord-tarballs/chord-1.6.0-patched.tgz"))
+    (source (origin
+              (method url-fetch)
+              (uri "https://registry.npmjs.org/@earendil-works/chord/-/chord-1.6.0.tgz")
+              (sha256 (base32 "05ywmsgmm6jj0cj6ycmlzd35jfl5f2hia1sg3s47knqviwx1jrrr"))))
     (build-system node-build-system)
     (arguments (list #:tests? #f
                      #:phases #~(modify-phases %standard-phases
                                   (delete 'build)
+                                  (add-after 'unpack 'fix-chord-context
+                                    (lambda _
+                                      (let ((out (getenv "out")))
+                                        (let ((ctx (string-append out "/package/dist/context/index.js")))
+                                          (when (file-exists? ctx)
+                                            (format #t "Patching ~a~%" ctx)
+                                            (system* "sed" "-i"
+                                             "s/return this.\\\\#parent.value(key);/return typeof this.#parent.value === \\\"function\\\" ? this.#parent.value(key) : undefined;/"
+                                             ctx))))))
                                   (add-after 'patch-dependencies 'delete-dev-dependencies
                                     (lambda _
                                       (modify-json (delete-dependencies '("ws" "react" "esbuild"
