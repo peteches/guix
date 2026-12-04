@@ -19,8 +19,7 @@
   #:use-module ((guix licenses)
                 #:prefix license:)
   #:use-module (guix build-system node)
-  #:use-module (peteches packages mermaid)
-  #:use-module (guix-science packages rstudio-node)
+;  #:use-module (peteches packages mermaid)  ;; DEAD: not used in seerr-deps
   #:use-module (gnu packages base)
   #:use-module (gnu packages commencement)
   #:use-module (gnu packages elf)
@@ -30,7 +29,7 @@
   #:use-module (gnu packages node-xyz)
   #:use-module (gnu packages python)
   #:use-module (gnu packages pkg-config)
-  #:use-module (peteches packages mermaid)
+;  #:use-module (peteches packages mermaid)  ;; DEAD: not used in seerr-deps
   #:use-module (gnu packages databases))
 
 ;; ---------------------------------------------------------------------------

@@ -8,7 +8,6 @@
   #:use-module (guix packages)
   #:use-module (guix download)
   #:use-module (guix build-system node)
-  #:use-module (guix-science packages rstudio-node)
   #:use-module (guix gexp)
   #:use-module ((guix licenses)
                 #:prefix license:)

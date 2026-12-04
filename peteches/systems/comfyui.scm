@@ -2,21 +2,18 @@
 ;;
 ;; Successor to nug's desktop-hosted comfyui-service-type — nug itself is
 ;; being reinstalled as the Proxmox host (proxmox3) this VM runs on, so its
-;; GPU-bound services had to move into VMs. Unlike nug, this VM runs two GPU
-;; workloads -- ComfyUI and koboldcpp -- which are mutually exclusive by
-;; configuration because 24GB of VRAM cannot hold both: since 2026-11-07 ComfyUI
-;; auto-starts and koboldcpp is manual-start, so a boot leaves the card with a
-;; full VRAM budget for image work instead of the 2GB remainder it had when
-;; koboldcpp auto-started (see the note on the koboldcpp service below). A
-;; third GPU workload joined on 2026-11-13: AllTalk TTS (XTTS v2, ~4GB
+;; GPU-bound services had to move into VMs. This VM runs a single GPU
+;; workload — ComfyUI -- with AllTalk TTS sharing the card. The koboldcpp
+;; service was removed as it's no longer required; GPU memory is now all
+;; available for ComfyUI.
+;;
+;; A third GPU workload joined on 2026-11-13: AllTalk TTS (XTTS v2, ~4GB
 ;; resident) auto-starts alongside ComfyUI on the 4090 -- small enough to
-;; share, unlike koboldcpp; starting koboldcpp now means stopping one of the
-;; other two. nug's
+;; share. nug's
 ;; other GPU services (vllm-code-agent,
 ;; koboldcpp-rp, sillytavern, colibri) were retired -- the local-LLM
-;; experiments didn't pan out, though koboldcpp has since come back as pi's
-;; LLM backend -- and nginx/certbot were dropped entirely — comfyui was
-;; already reachable with real TLS via the existing caddy VM's
+;; experiments didn't pan out -- and nginx/certbot were dropped entirely —
+;; comfyui was already reachable with real TLS via the existing caddy VM's
 ;; `comfyui.ts.peteches.co.uk` reverse-proxy entry (see caddy.scm), which
 ;; only needs repointing at this VM's hostname.
 ;;
@@ -43,7 +40,7 @@
 ;;
 ;;   hostpci0  01:00  NVIDIA RTX 4090  — driven by the nonguix NVIDIA stack
 ;;                                      (#:with-nvidia? below).  Shared by
-;;                                      ComfyUI and koboldcpp.
+;;                                      ComfyUI and AllTalk TTS.
 ;;   hostpci1  09:00  Intel Arc B70    — Battlemage [8086:e223], driven by the
 ;;                                      in-tree `xe' driver (#:with-intel-gpu?).
 ;;
@@ -98,7 +95,6 @@
   #:use-module (peteches services alloy)
   #:use-module (peteches services alltalk)
   #:use-module (peteches services comfyui)
-  #:use-module (peteches services koboldcpp)
   #:use-module (peteches services ovms)
   #:use-module (peteches services restic)
   #:use-module (peteches services transcriber)
@@ -254,20 +250,9 @@
   (service comfyui-service-type
            (list
 	    (comfyui-configuration
-	     ;; Auto-start -- ComfyUI owns the card at boot; the koboldcpp service
-	     ;; below is manual-start, because 24GB cannot hold both and the split
-	     ;; decides whether ComfyUI's weights stay resident or are re-streamed
-	     ;; per step. With koboldcpp up it holds 20.47GB (nvidia-smi,
-	     ;; 2026-11-07), leaving ComfyUI ~2GB, so its dynamic-VRAM loader cannot
-	     ;; keep the 5.1GB int8 MOSS model resident and re-streams it on every
-	     ;; KSampler step: measured 4.4-4.6 s/it (~18-21s per prompt) against
-	     ;; 2.5 it/s (1.85s per prompt) measured on 2026-11-02 with the model
-	     ;; resident. PCIe bandwidth is the smaller term -- 3.2-3.3 GB/s
-	     ;; measured through the x4 slot vs ~13 GB/s on the Gen5 x8 path the
-	     ;; card used before -- and it only bites because nothing is resident.
-	     ;; For an LLM session: `herd start koboldcpp', and `herd stop comfyui'
-	     ;; if the image work matters at that moment, then the reverse
-	     ;; afterwards.
+	     ;; Auto-start. ComfyUI owns the card at boot and AllTalk TTS shares it.
+	     ;; Koboldcpp was removed; the full 24GB is now available for ComfyUI
+	     ;; without any VRAM contention from an LLM server.
 	     (auto-start? #t)
 	     (listen "0.0.0.0,::")
 	     (extra-model-paths-config %comfyui-model-paths)
@@ -559,7 +544,14 @@
 	     ;; finer control and is what video-model wrappers actually expect;
 	     ;; see peteches/services/comfyui.scm's install-sage-attention?
 	     ;; field comment.
-	     (install-sage-attention? #t)
+	     ;; SageAttention install has been failing since first boot:
+	     ;; SageAttention v2.2.0 cannot compile with this VM's
+	     ;; GCC 14.3.0 — the C++ template deduction from
+	     ;; c10::List<c10::SymInt>::iterator to std::error_condition
+	     ;; fails, and the per-workflow KJNodes patch is the active
+	     ;; path anyway. Set #f to skip until the upstream build
+	     ;; toolchain compat is fixed.
+	     (install-sage-attention? #f)
 	     (custom-nodes
 	      (list
 	       ;; KJNodes — includes the "Patch Sage Attention" node used to
@@ -683,9 +675,22 @@
 	       ;; weight file Impact Pack's detector nodes need.
 	       (comfyui-custom-node
 		(name "ComfyUI-Impact-Subpack")
-		(git-repo-url "https://github.com/ltdrdata/ComfyUI-Impact-Subpack")))))))
+		(git-repo-url "https://github.com/ltdrdata/ComfyUI-Impact-Subpack"))
+	       ;; H3 Prompt IDE — interactive prompt editor/IDE for MiniMax H3
+	       ;; workflows, providing a richer editing experience over the basic
+	       ;; H3 nodes. Part of the ethanfel/H3 ecosystem alongside
+	       ;; ComfyUI-MiniMax-H3-Guide and ComfyUI-H3-Qwen3VL-TextGen.
+	       (comfyui-custom-node
+		(name "ComfyUI-H3-Prompt-IDE")
+		(git-repo-url "https://github.com/ethanfel/ComfyUI-H3-Prompt-IDE"))
+	       ;; Geiru Context Suite — context-aware workflow helper providing
+	       ;; persistent context management, prompt history, and workflow
+	       ;; memory for ComfyUI sessions.
+	       (comfyui-custom-node
+		(name "geiru_context_suite")
+		(git-repo-url "https://github.com/roycho87/geiru_context_suite")))))))
       ;; AllTalk TTS v2 — the GPU TTS server SillyTavern (agents VM) talks to,
-      ;; replacing the CPU Kokoro path (koboldcpp --ttsmodel): XTTS v2 on the
+      ;; replacing the CPU Kokoro path (retired koboldcpp --ttsmodel): XTTS v2 on the
       ;; 4090 generates several times realtime with per-voice emotional
       ;; delivery cloned from ~6 s reference WAVs, where CPU Kokoro was slow
       ;; AND flat.  Runs INSIDE the FHS/uv sandbox as its own service (see
@@ -695,14 +700,9 @@
       ;; (alltalk-ui.ts.peteches.co.uk — engine settings, voice library,
       ;; in-app model downloads).
       ;;
-      ;; VRAM budget: auto-start, UNLIKE koboldcpp below.  XTTS v2 resident
-      ;; is ~4GB (1.9GB weights fp32 + runtime), a different class from
-      ;; koboldcpp's 20.47GB: ComfyUI (~13.5GB typical resident) + AllTalk
-      ;; fits the 24GB card with room for ComfyUI's dynamic loader to keep
-      ;; working.  The combination that does NOT fit is all three: starting
-      ;; koboldcpp for an LLM session needs `herd stop alltalk' first (or
-      ;; accepting ComfyUI streams weights per step — see the arithmetic in
-      ;; the comfyui-configuration comment above).
+      ;; VRAM budget: auto-start. XTTS v2 is ~4GB (1.9GB weights fp32 +
+      ;; runtime), ComfyUI ~13.5GB typical resident — the 24GB card holds
+      ;; both with room for ComfyUI's dynamic loader to keep working.
       ;;
       ;; First boot: `sudo herd start alltalk-sync' once — clones the
       ;; alltalkbeta branch into /media/models/alltalk, builds the venv
@@ -777,240 +777,6 @@
                  (container-extra-shares (list "/media/models"))
                  (open-firewall? #t)
                  (runtime-packages (list uv)))))
-      ;; The LLM backend for every pi session on claude-workstation (all three
-      ;; accounts, via configs/pi/defaults/models.json -> Caddy's
-      ;; koboldcpp.ts.peteches.co.uk), but manual-start (reverted on 2026-11-07):
-      ;; its 20.47GB live allocation is exactly what pushes ComfyUI into a ~2GB
-      ;; VRAM budget and per-step weight streaming, so a boot now leaves the card
-      ;; with ComfyUI resident and an LLM session is started by hand with
-      ;; `herd start koboldcpp' -- accepting that image generation runs at
-      ;; ~4.5 s/it instead of ~0.4 s/it while it is up, or stopping comfyui
-      ;; first. See the comfyui-configuration comment above for the arithmetic.
-      ;;
-      ;; It was auto-start? #t from 2026-10-04 because it ran continuously in
-      ;; practice; that split is no longer preferred now that image work on this
-      ;; box has a measured cost attached to it.
-      ;;
-      ;; model-name is huihui-ai's abliterated (uncensored) build of the
-      ;; same Qwen3.8-27B checkpoint below, swapped in for the stock one --
-      ;; same base model and quant tier (UD-DW Q4_K_M, 16.6GB vs. the
-      ;; original Q4_K_M's 17.77GB). Headroom has now been re-checked
-      ;; against this file (load log 2026-09-28 22:00:47): it is resident at
-      ;; 15,092.05 MiB -- 1,164 MiB lighter than the original's 16,256.70
-      ;; MiB -- and still offloads 66/66 layers, so the tuning below holds.
-      ;;
-      ;; model-name points at a stable "current-model.gguf" symlink inside
-      ;; model-path rather than a specific checkpoint filename, so swapping
-      ;; between the coding tune above and an RP tune (e.g.
-      ;; Huihui-Qwen3.5-27B-abliterated) is a plain `ln -sfn <file>
-      ;; current-model.gguf` on the VM followed by `herd restart koboldcpp`
-      ;; -- no Guix reconfigure/redeploy needed to change checkpoints, only
-      ;; to change the flags below (context-size/extra-args) if a different
-      ;; checkpoint needs different tuning.
-      ;;
-      ;; --gpulayers 999 gives full GPU offload (66/66 layers per the load
-      ;; log). The ~43 tokens/s single-stream figure measured against the
-      ;; original coding checkpoint still holds, and is both larger-context
-      ;; and faster than the vLLM deployment of the AWQ-INT4 quant of the
-      ;; same model previously tried on nug (see that host's git history
-      ;; before its retirement) -- thanks to this GGUF quant's smaller
-      ;; footprint (17.77GB vs. 19.24GB) and to llama.cpp maintaining real
-      ;; per-token KV cache for only 16 of this hybrid Gated-DeltaNet
-      ;; architecture's 64 layers (the other 48 use the much cheaper
-      ;; fixed-size recurrent state instead -- confirmed live in
-      ;; koboldcpp's own load log).
-      ;;
-      ;; Measured 2026-10-04 across the week's 12,739 requests, generation
-      ;; speed degrades ~3.5x over the context range. That, not VRAM, is
-      ;; the real cost of a large window, and is why context-size below is
-      ;; sized to observed demand:
-      ;;   0-16k: 87.3 T/s   64k: 62.1 T/s   128k: 44.8 T/s   176k+: 24.8
-      ;;   32k:   70.9 T/s   96k: 54.6 T/s   160k: 36.6 T/s
-      (service koboldcpp-service-type
-               (koboldcpp-configuration
-                (service-name "koboldcpp")
-                (auto-start? #f)
-                (model-path "/media/models/koboldcpp-test")
-                (model-name "current-model.gguf")
-                (host "0.0.0.0")
-                (port 5001)
-                ;; 262144 = this checkpoint's n_ctx_train (confirmed live in
-                ;; koboldcpp's own load log) -- the model's full native
-                ;; context, and a hard ceiling: going past it would be RoPE
-                ;; extrapolation beyond what the model was trained for.
-                ;;
-                ;; Chosen so usable prompt space is 131072, because
-                ;; koboldcpp subtracts --genlimit from the context window
-                ;; rather than adding to it: 163840 - 32768 = 131072.
-                ;; Confirmed live -- under the 147456/16384 pairing below,
-                ;; received prompt sizes topped out at p99 = 131,072
-                ;; exactly, i.e. contextsize - genlimit.
-                ;;
-                ;; 131072 usable is sized to demand, not to VRAM: over 1,678
-                ;; pi requests demand measured p50 59,167 / p90 108,258 /
-                ;; p95 115,897 / p99 132,020 / max 208,782, so it covers p95
-                ;; with 13% headroom and lands within 1% of p99, and only 19
-                ;; requests (1.1%) context-shift rather than fit whole. It
-                ;; also removed the pathology this was tuned for: the old
-                ;; 196608/32768 pairing left 163,840 usable while clients
-                ;; were told 196,608, producing a 924-request pile-up at
-                ;; 163,925-163,984 that burned 31.4 GPU-hours of re-prefill
-                ;; in a week (45% of all request time, from 7.4% of
-                ;; requests). After the fix the most repeated CtxLimit value
-                ;; occurred twice.
-                ;;
-                ;; contextsize was first cut to 147456 alongside --genlimit
-                ;; 16384, which gave the same 131072 usable prompt but
-                ;; starved generation -- see the --genlimit note below. It
-                ;; is 163840 rather than 147456 so the generation budget can
-                ;; return to 32768 without giving up any prompt space.
-                ;;
-                ;; The binding constraint is host RAM, not VRAM. koboldcpp's
-                ;; SmartCache keeps KV snapshots in RAM and, for this hybrid
-                ;; recurrent model, the C++ "RNN Lifeboat" path runs it
-                ;; whether --smartcache is passed or not, across 7 slots at
-                ;; ~18.65 KB per token of live context. Before the fix that
-                ;; reached 20.9 GB against a 19.5 GB VM and the box thrashed
-                ;; (koboldcpp VmSwap 9.5 GB, 49 MiB RAM available, vmstat
-                ;; si/so to 59 MB/s, PSI memory full avg300=13.36 -- 13% of
-                ;; all wall-clock time stalled on memory). What actually
-                ;; cleared it was pi compacting at 131072 instead of driving
-                ;; sessions into the wall: afterwards PSI was 0.00, si 0,
-                ;; VmSwap 2.8 GB and the live slots 8.0 GB, slot size being
-                ;; bounded by tokens in use rather than by contextsize.
-                ;;
-                ;; VRAM cost of 163840 over 147456 is ~585 MiB (KV is
-                ;; 19.13 KiB/token: 17.998 across the 16 real-KV layers plus
-                ;; 1.125 for the 1-layer MTP draft cache), comfortably inside
-                ;; the ~3.1 GB the smaller window freed. Must be kept in step
-                ;; with contextWindow in configs/pi/defaults/models.json
-                ;; (= context-size minus --genlimit) or pi compacts against a
-                ;; window the server cannot actually accept.
-                (context-size 163840)
-                (gpu-layers 999)
-                (cuda-device "0")
-                ;; Caddy's koboldcpp.ts.peteches.co.uk reverse proxy
-                ;; (peteches/systems/caddy.scm) reaches this over Tailscale,
-                ;; so the port must be open -- was missing, leaving the
-                ;; service unreachable despite running.
-                (open-firewall? #t)
-                (extra-args
-                 (list
-                  ;; q4_0 KV quantization (flash attention is on by
-                  ;; default in this koboldcpp version, which quantkv
-                  ;; requires for both K and V rather than K only).
-                  ;; Confirmed live: this quant level loads and serves the
-                  ;; full 262144-token native context with ~815MB VRAM
-                  ;; headroom to spare on this RTX 4090 (measured against
-                  ;; the heavier original checkpoint; the lighter
-                  ;; abliterated one leaves more), and passed a
-                  ;; 3-needle retrieval test (facts planted at 10/50/90%
-                  ;; depth in a ~216k-token prompt, all recalled verbatim
-                  ;; via koboldcpp's OpenAI-compatible API) with no
-                  ;; degradation vs. the fp16 baseline. q8_0 also passed
-                  ;; the same test but only reaches 155648 tokens before
-                  ;; hitting the same VRAM ceiling -- q4_0 gets the whole
-                  ;; native context with more headroom, not less, so
-                  ;; there's no reason to settle for q8_0 here. (That
-                  ;; 155648 figure predates the lighter abliterated
-                  ;; checkpoint; q8_0 would now reach further, but with no
-                  ;; measured retrieval gain over q4_0 it isn't worth the
-                  ;; halved context.)
-                  "--quantkv" "q4_0"
-                  ;; Server-side backstop: pi (the coding-agent client)
-                  ;; was found requesting completions sized to fill
-                  ;; whatever context room remained (seen live: a
-                  ;; 36,409-token generation request), which reads as
-                  ;; "stuck" since it just grinds toward that oversized
-                  ;; target instead of stopping at a normal reply length.
-                  ;; Fixed client-side in configs/pi/defaults/models.json
-                  ;; (maxTokens decoupled from contextWindow), but cap it
-                  ;; here too so any client misbehaving the same way
-                  ;; can't do it again. 8192 was too tight in practice --
-                  ;; it clipped a legitimate long-form task mid-generation
-                  ;; ("stopReason": "length" at exactly 8192, confirmed
-                  ;; live in a pi session doing a 35-item audit writeup).
-                  ;;
-                  ;; Cut to 16384 on 2026-10-04 and reverted the next day
-                  ;; -- the same failure mode the 8192 note above records.
-                  ;; The case for cutting it was that this budget is
-                  ;; reserved *inside* --contextsize (so it shrinks usable
-                  ;; prompt space) and that measured output length is p50 91
-                  ;; / p90 1,305 / p95 1,804 / p99 6,993, with only 12 of
-                  ;; 1,678 generations exceeding 16384. Both measurements
-                  ;; were right and the conclusion was wrong: that ~0.7%
-                  ;; tail is exactly the work that has to finish in one
-                  ;; pass, so capping it does not remove long generations,
-                  ;; it converts successful ones into visible failures.
-                  ;; Post-deploy, 8 of 944 requests (0.85%) were cut at
-                  ;; precisely 16,384 output tokens with 60-77k of context
-                  ;; still free, which pi surfaces as "Response was
-                  ;; truncated before completion" -- roughly a 9x rise on
-                  ;; the 0.6% rate at 32768. Do not retune this from output
-                  ;; length percentiles alone.
-                  ;;
-                  ;; Back to 32768, with the prompt-space cost paid by
-                  ;; raising --contextsize above instead, so usable prompt
-                  ;; stays at 131072 and nothing is traded away. Must be
-                  ;; kept in step with maxTokens in
-                  ;; configs/pi/defaults/models.json.
-                  "--genlimit" "32768"
-                  ;; Tool calls were coming back as garbled pseudo-XML text
-                  ;; (mismatched <function=bash>...</parameter> tags) that
-                  ;; pi's client can't parse, instead of a real structured
-                  ;; tool call -- reads as the session just sitting there
-                  ;; inert. Root cause per `koboldcpp --help`: plain
-                  ;; --jinja explicitly does NOT apply to tool calls
-                  ;; ("Tool calls are done without jinja"); koboldcpp falls
-                  ;; back to its own generic tool-call formatting, which
-                  ;; this Qwen checkpoint wasn't trained to match.
-                  ;; --jinja_tools routes tool-call formatting through the
-                  ;; model's actual GGUF-embedded Jinja template instead.
-                  "--jinja_tools"
-                  ;; Speculative decoding via the checkpoint's own MTP
-                  ;; head -- no draft model needed. `koboldcpp --analyze`
-                  ;; on this GGUF reports qwen35.nextn_predict_layers = 1
-                  ;; with a complete block at blk.64 (nextn.eh_proj,
-                  ;; enorm, hnorm, shared_head_norm plus its own attn/ffn
-                  ;; tensors), and the load log already reports "offloaded
-                  ;; 66/66 layers" -- so those weights were resident and
-                  ;; idle, since usemtp defaults to off.
-                  ;;
-                  ;; NOTE: this forecloses --parallelrequests, and
-                  ;; deliberately so. koboldcpp.py:2381 refuses continuous
-                  ;; batching outright when usemtp (or draftmodel) is set,
-                  ;; and gpttype_adapter.cpp:4873 requires !draft_ctx,
-                  ;; which --usemtp creates. No real loss: koboldcpp.py:2393
-                  ;; also refuses batching for any request carrying an
-                  ;; OpenAI tools array (set in transform_genparams at
-                  ;; :4430, which runs before the eligibility check at
-                  ;; :7311), which is all of pi's traffic. Batching would
-                  ;; additionally force --noshift (koboldcpp.py:2002) and
-                  ;; stall non-batchable requests behind in-flight ones.
-                  "--usemtp"
-                  ;; nextn_predict_layers = 1, so the head is trained one
-                  ;; token ahead and koboldcpp loops it autoregressively
-                  ;; (gpttype_adapter.cpp:968) -- acceptance decays on each
-                  ;; extra drafted token, so the default 4 over-drafts.
-                  ;; This also sets n_rs_seq (gpttype_adapter.cpp:3227),
-                  ;; scaling the 150MB recurrent-state buffer by roughly
-                  ;; 1+N, so a lower value is cheaper in VRAM too.
-                  "--draftamount" "3"
-                  ;; Tried --reasoningeffort low, then --jinjathink false +
-                  ;; --jinja_kwargs '{"enable_thinking":false}', to bound/
-                  ;; disable thinking server-side -- neither is actually
-                  ;; needed. Reasoning-length control belongs in the
-                  ;; client instead: koboldcpp Lite's own Settings > Tokens
-                  ;; > Thinking > Reasoning Effort actively force-closes
-                  ;; the <think> block once its budget is hit (rather than
-                  ;; hoping the model honors a hint) and sends
-                  ;; "reasoning_effort" per-request, which per koboldcpp's
-                  ;; own docs overrides any server-side default anyway --
-                  ;; so a server flag here would at best be redundant, and
-                  ;; at worst (the enable_thinking:false path) forces
-                  ;; thinking off entirely for both the RP and coding
-                  ;; checkpoints with no per-session override.
-                  ))))
       (service alloy-service-type
                (alloy-configuration
                 (hostname "comfyui.peteches.co.uk")
