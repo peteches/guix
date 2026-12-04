@@ -3530,3 +3530,32 @@ plus @file{<pi agent dir>/mcp.json} for pi-specific overrides.")
     (description
      "Durable, resumable AI conversations and tasks: a Harness that keeps talking across restarts, sleep and failure.")
     (license license:expat)))
+
+;; Patches the unpatched chord 1.6.0 build-time tarball from npm registry:
+;; line 42 of dist/context/index.js calls this.#parent.value(key) without
+;; checking if the parent actually has a value() method.  When chord's
+;; context chain reaches NOOP_TELEMETRY_CONTEXT which lacks value(), this
+;; causes a TypeError.  The fix wraps the call in a typeof guard.
+
+(define-public node-earendil-works-chord-1.6.0-patched
+  (package
+    (name "node-earendil-works-chord")
+    (version "1.6.0")
+    (source (local-file "/home/peteches/area_51/guix/chord-tarballs/chord-1.6.0-patched.tgz"))
+    (build-system node-build-system)
+    (arguments (list #:tests? #f
+                     #:phases #~(modify-phases %standard-phases
+                                  (delete 'build)
+                                  (add-after 'patch-dependencies 'delete-dev-dependencies
+                                    (lambda _
+                                      (modify-json (delete-dependencies '("ws" "react" "esbuild"
+                                                                          "vitest" "@types/ws"
+                                                                          "react-dom" "@types/react"
+                                                                          "@types/react-dom"))))))))
+    (inputs (list node-earendil-works-pi-schema-1.6.0
+                  node-earendil-works-pi-telemetry-1.6.0))
+    (home-page "https://github.com/earendil-works/pi#readme")
+    (synopsis "Code orchestration and bundling utilities for pi, built on esbuild")
+    (description "Code orchestration and bundling utilities for pi, built on esbuild.")
+    (license license:expat)))
+node-earendil-works-chord-1.6.0-patched
