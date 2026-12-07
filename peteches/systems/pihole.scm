@@ -26,6 +26,7 @@
 
 (define-module (peteches systems pihole)
   #:use-module (guix gexp)
+  #:use-module (peteches channels pihole)
   #:use-module (gnu bootloader)
   #:use-module (gnu bootloader grub)
   #:use-module (gnu services)
@@ -44,6 +45,7 @@
   (operating-system
    (inherit
     (make-vm-os
+     #:channels %pihole-channels
      #:host-name "pihole.peteches.co.uk"
      #:ipv4-address "192.168.51.189/23"
      #:ipv6-address "2a10:d582:ef59::105/64"

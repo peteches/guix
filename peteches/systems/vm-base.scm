@@ -313,7 +313,7 @@ time.  A no-op on subsequent boots."
     (else (error "make-vm-os: unsupported #:nvidia-driver-version" version))))
 
 (define* (make-vm-os
-          #:key host-name bootloader file-systems
+          #:key host-name bootloader file-systems channels
           (mapped-devices '())
           (kernel linux-libre)
           (firmware '())
