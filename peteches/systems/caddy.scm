@@ -126,14 +126,16 @@
                   ;; ovms-service-type on comfyui.scm — the fleet's LLM
                   ;; endpoint.  Auto-starts and binds 0.0.0.0:8093 with the
                   ;; firewall accept narrowed to the tailnet, so this proxy
-                  ;; reaches Qwen3.6-35B-A3B INT4 on the Arc Pro B70 (the
+                  ;; reaches Qwen4-35B-A3B Q4_K_M on the Arc Pro B70 (the
                   ;; same VM as ComfyUI/koboldcpp).
                   ;;
                   ;; The DOMAIN AND PORT ARE THE ONLY STABLE PARTS OF THIS
-                  ;; ROUTE.  Behind 8093 the backend has moved twice: the
-                  ;; hand-written openvino-server.py shim serving
+                  ;; ROUTE.  Behind 8093 the backend has moved several times:
+                  ;; the hand-written openvino-server.py shim serving
                   ;; LFM2.5-24B-A2B int8, then Intel's OpenVINO Model Server
-                  ;; on the same model, then (2026-11-26) OVMS on Qwen3.6.
+                  ;; on the same model, then (2026-11-26) OVMS on Qwen3.6,
+                  ;; then (2026-12-07) llama.cpp serving
+                  ;; Qwen4-35B-A3B-abliterated-UD-Q4_K_M.
                   ;; Nothing here changed for any of those, which is the
                   ;; point of pinning the vhost to a port rather than to a
                   ;; service.  Clients pin the MODEL ID instead, in

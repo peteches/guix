@@ -95,6 +95,7 @@
   #:use-module (peteches services alloy)
   #:use-module (peteches services alltalk)
   #:use-module (peteches services comfyui)
+  #:use-module (peteches services llama-server)
   #:use-module (peteches services ovms)
   #:use-module (peteches services restic)
   #:use-module (peteches services transcriber)
@@ -628,6 +629,13 @@
 	       (comfyui-custom-node
 		(name "ComfyUI-H3-Qwen3VL-TextGen")
 		(git-repo-url "https://github.com/ethanfel/ComfyUI-H3-Qwen3VL-TextGen"))
+	       ;; Motion-context for H3 prompts: generates temporal motion
+	       ;; vectors / attention flows from H3 outputs to drive
+	       ;; video-generation workflows.  No Python dependencies.
+	       (comfyui-custom-node
+		(name "ComfyUI-H3-Motion-Context")
+		(git-repo-url
+		 "https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context"))
 	       ;; Voice generation: Qwen3-TTS VoiceDesign (unique voice from a
 	       ;; text description) feeding ChatterBox's zero-shot voice
 	       ;; conversion (clone that sample onto our own performance
@@ -830,7 +838,34 @@
                                  ;; its log ships.  local.file_match globs
                                  ;; already work here; cf. the
                                  ;; /var/log/tailscaled-*.log entry above.
-                                 (cons "/var/log/ovms/*.log" "ovms")))))
+                                 (cons "/var/log/ovms/*.log" "ovms")
+                                 ;; llama-server on :8093 when not running
+                                 ;; ovms-qwen36.  The shepherd log is the
+                                 ;; fleet's only view of the llama-server.
+                                 (cons "/var/log/llama-server/*.log"
+                                       "llama-server")))))
+      ;; ── llama-server on the Arc B70 (GPU) ─────────────────────────────
+      ;; llama.cpp's OpenAI-compatible server running on the Intel Arc B70
+      ;; via ggml's Vulkan backend.  Serves a standard GGUF (no GSQ-RCO
+      ;; native pack) — llama.cpp loads the GGUF directly and exposes the
+      ;; /v1/chat/completions API.  Unlike the strata engine, no native-pack
+      ;; machinery applies.  auto-start? is #f because the model file is a
+      ;; large, manually-placed, out-of-band artifact; start it explicitly
+      ;; with `herd start <service-name>'.
+      ;;
+      ;; The model is the huihui-ai/Huihui-Qwen4-35B-A3B-abliterated Q4_K_M
+      ;; (~35 GB) on /media/models/gguf/SC117 (the 3.4T hot-storage volume).
+      ;; Port 8093 — same as ovms-qwen36.  The two serve different models
+      ;; and will never run at the same time, so they share the port.  caddy's
+      ;; llm.ts.peteches.co.uk already proxies to :8093, so no caddy change
+      ;; is needed.
+      (service llama-server-service-type
+               (llama-server-configuration
+                (auto-start? #f)
+                (model-path "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M")
+                (host "0.0.0.0")
+                (port 8093)
+                (open-firewall? #t)))))))
       ;; ── OVMS on the Arc Pro B70 (GPU): the fleet's LLM endpoint ────────
       ;; Intel's own OpenVINO Model Server serving Qwen3.6-35B-A3B INT4, on
       ;; port 8093 -- the port caddy's llm.ts.peteches.co.uk upstream already
