@@ -85,7 +85,7 @@
 ;; results it already has instead of answering "that came back empty".  The version stays at
 ;; 0.4.0 on purpose: what is deployed is already 0.4.0, so only the store path's hash moves.  Bump the commit together with the sha256
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
-(define-public ai-bots-commit "2e5a67fa1c21e1607924b686aef30ebeee48bb5a")
+(define-public ai-bots-commit "1cea2721322dd4fad6c4787a57a2d2dd9e1ef147")
 
 (define-public ai-bots
   (package
@@ -127,7 +127,13 @@
       ;; answers "unknown package" here, so build through a manifest holding (packages->manifest (list ai-bots))
       ;; and let the source derivation fail early; that is just as cheap, since nothing else builds.
       ;; Note a nix-base32 digest may legitimately start with '0' — it is a digit, not a "0x" prefix.
-       (sha256 (base32 "0y4pqqbhc8id7ssvi67683hdlnsm2xp0pdhbb9lxg2h016ss123i"))))
+      ;; Same ritual at 1cea272 (the stale-model no_model fix): poisoned …123i → …123j, and
+      ;; `guix build -L . -m /tmp/manifest-ai-bots.scm' answered
+      ;;   expected hash: 0y4pqqbhc8id7ssvi67683hdlnsm2xp0pdhbb9lxg2h016ss123j
+      ;;   actual hash:   15nh2p6da4vh4lwxgxa7581q6i43j4pm83q8vaj7mm71md9dva6g
+      ;; for /gnu/store/gnd0g3a1rwj6qylvdgxy9k3ssdg0ym0r-ai-bots-0.4.0-checkout; pasted back verbatim it built
+      ;; /gnu/store/a304rpz32mvy6ryz9hxj56psyh22fgml-ai-bots-0.4.0.
+       (sha256 (base32 "15nh2p6da4vh4lwxgxa7581q6i43j4pm83q8vaj7mm71md9dva6g"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
