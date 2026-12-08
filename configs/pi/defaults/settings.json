@@ -2,10 +2,11 @@
   "httpIdleTimeoutMs": 1800000,
   "retry": { "maxRetries": 3 },
   "defaultProvider": "llm",
-  "defaultModel": "Qwen3.6-35B-A3B-int4-ov",
+  "defaultModel": "qwen4-35B-A3B-uncensored",
+  "defaultThinkingLevel": "low",
   "compaction": {
     "modelOverrides": {
-      "llm/Qwen3.6-35B-A3B-int4-ov": { "reserveTokens": 30720, "keepRecentTokens": 40000 },
+      "llm/qwen4-35B-A3B-uncensored": { "reserveTokens": 30720, "keepRecentTokens": 40000 },
       "koboldcpp/koboldcpp/Qwen3.8-27B-Q4_K_M": { "reserveTokens": 49152 }
     }
   }

@@ -20,6 +20,14 @@
           "maxTokens": 24576,
           "input": ["text"],
           "reasoning": true
+        },
+        {
+          "id": "qwen4-35B-A3B-uncensored",
+          "name": "Qwen4 35B A3B abliterated Q4_K_M (comfyui, llama-server on Arc B70)",
+          "contextWindow": 210176,
+          "maxTokens": 16384,
+          "input": ["text"],
+          "reasoning": true
         }
       ]
     },

@@ -862,9 +862,13 @@
       (service llama-server-service-type
                (llama-server-configuration
                 (auto-start? #f)
-                (model-path "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M")
+                (model-path "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf")
                 (host "0.0.0.0")
-                (port 8096)
+                (port 8093)
+                ;; llama.cpp otherwise reports the full GGUF path as the model
+                ;; id in /v1/models; this alias is what configs/pi/defaults/
+                ;; models.json and settings.json's defaultModel pin.
+                (extra-args (list "--alias" "qwen4-35B-A3B-uncensored"))
                 (open-firewall? #t)))
       ;; ── OVMS on the Arc Pro B70 (GPU): the fleet's LLM endpoint ────────
       ;; Intel's own OpenVINO Model Server serving Qwen3.6-35B-A3B INT4, on
