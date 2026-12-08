@@ -864,7 +864,7 @@
                 (auto-start? #f)
                 (model-path "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M")
                 (host "0.0.0.0")
-                (port 8093)
+                (port 8096)
                 (open-firewall? #t)))
       ;; ── OVMS on the Arc Pro B70 (GPU): the fleet's LLM endpoint ────────
       ;; Intel's own OpenVINO Model Server serving Qwen3.6-35B-A3B INT4, on
