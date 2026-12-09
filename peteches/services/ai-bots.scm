@@ -353,5 +353,5 @@ AllTalk, draws herself in ComfyUI, and drives herdr and pi sessions on this box.
    ;; Endpoints come from bots/Tiffany/config.json with ${VAR:-default} fallbacks; override the
    ;; ones you want pinned here.  Chat ids belong in `allowed-chats', not in this list.
    (environment '("LLM_URL=https://llm.ts.peteches.co.uk/v1"
-                  "LLM_MODEL=Qwen3.6-35B-A3B-int4-ov"
+                  "LLM_MODEL=qwen4-35B-A3B-uncensored"
                   "LLM_KEY=local"))))

@@ -141,12 +141,13 @@ parser.add_argument("--utterance-gap", type=float, default=2.0,
 
 # Summarization backend: any OpenAI-compatible chat endpoint on loopback.
 # STALE DEFAULT (2026-11-27): :8000 was strata, which was retired from
-# comfyui in favour of OVMS -- nothing listens there any more.  The argparse
-# default is deliberately left as-is (this file is embedded into the service
-# derivation via local-file, and comfyui overrides both flags anyway): the
-# comfyui wiring passes --summarizer-base-url http://127.0.0.1:8093
-# --summarizer-model Qwen3.6-35B-A3B-int4-ov (the ovms-qwen36 instance).
-# Any new host wiring this service MUST set both explicitly.
+# comfyui in favour of OVMS, and later llama-server -- nothing listens there
+# any more.  The argparse default is deliberately left as-is (this file is
+# embedded into the service derivation via local-file, and comfyui overrides
+# both flags anyway): the comfyui wiring passes --summarizer-base-url
+# http://127.0.0.1:8093 --summarizer-model qwen4-35B-A3B-uncensored (the
+# llama-server instance).  Any new host wiring this service MUST set both
+# explicitly.
 parser.add_argument("--summarizer-base-url", default="http://127.0.0.1:8000")
 parser.add_argument("--summarizer-model", default="",
                     help="model id; empty = ask the server (/v1/models)")

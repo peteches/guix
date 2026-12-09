@@ -131,6 +131,17 @@
                     (list (prometheus-static-config
                            (targets '("192.168.51.190:3100"))
                            (labels '(("instance" . "loki")))))))
+                  ;; llama-server on comfyui -- llama.cpp exposes Prometheus
+                  ;; metrics at /metrics on its API port.  This is the box's
+                  ;; fleet LLM endpoint since 2026-12-09; before that OVMS
+                  ;; exposed no metrics endpoint at all, so this job is new
+                  ;; rather than a repoint.
+                  (prometheus-scrape-config
+                   (job-name "llama-server")
+                   (static-configs
+                    (list (prometheus-static-config
+                           (targets '("192.168.51.206:8093"))
+                           (labels '(("instance" . "llama-server")))))))
                   (prometheus-scrape-config
                    (job-name "vault")
                    (metrics-path "/v1/sys/metrics")

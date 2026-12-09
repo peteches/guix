@@ -751,13 +751,13 @@
       ;; /media/models/transcriber-cache/onnx (~470 MB) on the first diarized
       ;; request.  Threads are capped below the box's 16 because this CPU work
       ;; shares the machine with OVMS inference and ComfyUI.
-      ;; `summarize=true' sends the labelled transcript to ovms-qwen36 on
+      ;; `summarize=true' sends the labelled transcript to llama-server on
       ;; loopback (auto-start? #t, so it is up) for minutes + task
       ;; allocation.  It used to go to the retired strata engine on :8000,
-      ;; which is why summarizer-base-url and summarizer-model are set
-      ;; explicitly below instead of being left at their strata defaults.
-      ;; OVMS answers BOTH /v1/chat/completions and /v3/chat/completions
-      ;; (measured live on :8093), so transcriber-server.py's hardcoded
+      ;; and briefly to ovms-qwen36 (also :8093, removed 2026-12-09), which
+      ;; is why summarizer-base-url and summarizer-model are set explicitly
+      ;; below instead of being left at their defaults.  llama-server
+      ;; answers /v1/chat/completions, so transcriber-server.py's hardcoded
       ;; "/v1/..." paths work against it unmodified.  The
       ;; service writes no output files at all — this VM is a processor, not a
       ;; store, and nothing on it is restic-backed — so transcripts and minutes
@@ -773,15 +773,16 @@
                  (project-dir "/media/models/transcriber")
                  (cache-dir "/media/models/transcriber-cache")
                  (diarizer-threads 8)
-                 ;; Minutes backend: ovms-qwen36 on this VM, replacing the
-                 ;; retired strata engine.  Loopback reaches it because the
-                 ;; container runner passes `--network', sharing the host's
-                 ;; network namespace.  The model id is pinned rather than
-                 ;; left empty (empty = ask /v1/models) so a model swap on
-                 ;; the OVMS side cannot silently change what summarises
-                 ;; transcripts.  Must match ovms-qwen36's `model-name'.
+                 ;; Minutes backend: llama-server on this VM (the fleet's
+                 ;; :8093 LLM endpoint since 2026-12-09).  Loopback reaches
+                 ;; it because the container runner passes `--network',
+                 ;; sharing the host's network namespace.  The model id is
+                 ;; pinned rather than left empty (empty = ask /v1/models)
+                 ;; so a model swap on the server side cannot silently
+                 ;; change what summarises transcripts.  Must match
+                 ;; llama-server's `--alias'.
                  (summarizer-base-url "http://127.0.0.1:8093")
-                 (summarizer-model "Qwen3.6-35B-A3B-int4-ov")
+                 (summarizer-model "qwen4-35B-A3B-uncensored")
                  (container-extra-shares (list "/media/models"))
                  (open-firewall? #t)
                  (runtime-packages (list uv)))))
@@ -825,9 +826,9 @@
                                  ;; reads.  (This used to cite strata.log too;
                                  ;; that entry went with the strata service.)
                                  ;; GLOB, not a per-instance filename: there
-                                 ;; are now three ovms instances
-                                 ;; (ovms-qwen36, ovms-embed, ovms-rerank)
-                                 ;; and a glob picks up the next one too.
+                                 ;; are two ovms instances (ovms-embed,
+                                 ;; ovms-rerank) and a glob picks up the
+                                 ;; next one too.
                                  ;; This is the ONLY
                                  ;; fleet-visible signal for either instance
                                  ;; -- OVMS exposes no metrics endpoint
@@ -839,240 +840,89 @@
                                  ;; already work here; cf. the
                                  ;; /var/log/tailscaled-*.log entry above.
                                  (cons "/var/log/ovms/*.log" "ovms")
-                                 ;; llama-server on :8093 when not running
-                                 ;; ovms-qwen36.  The shepherd log is the
+                                 ;; llama-server on :8093, the fleet's LLM
+                                 ;; endpoint.  The shepherd log is the
                                  ;; fleet's only view of the llama-server.
                                  (cons "/var/log/llama-server/*.log"
                                        "llama-server")))))
-      ;; ── llama-server on the Arc B70 (GPU) ─────────────────────────────
+      ;; ── llama-server on the Arc B70 (GPU): the fleet's LLM endpoint ───
       ;; llama.cpp's OpenAI-compatible server running on the Intel Arc B70
       ;; via ggml's Vulkan backend.  Serves a standard GGUF (no GSQ-RCO
       ;; native pack) — llama.cpp loads the GGUF directly and exposes the
       ;; /v1/chat/completions API.  Unlike the strata engine, no native-pack
-      ;; machinery applies.  auto-start? is #f because the model file is a
-      ;; large, manually-placed, out-of-band artifact; start it explicitly
-      ;; with `herd start <service-name>'.
+      ;; machinery applies.
+      ;;
+      ;; THE FLEET'S LLM ENDPOINT since 2026-12-09: this replaces the
+      ;; ovms-qwen36 instance on :8093 (removed below), so caddy's
+      ;; llm.ts.peteches.co.uk upstream, the transcriber's summarizer and
+      ;; the bots' LLM_MODEL all point here with no endpoint change.  Port
+      ;; 8093.  caddy's llm.ts.peteches.co.uk already proxies to :8093, so
+      ;; no caddy change is needed.
+      ;;
+      ;; auto-start? #t: /media/models is a file-systems entry with
+      ;; mount-may-fail? #f, so the mount is guaranteed up before shepherd
+      ;; starts the service, and the model is a 35 GB out-of-band artifact
+      ;; that has been stable on disk since 2026-12-06.  If the GGUF or the
+      ;; mmproj is ever moved or deleted, this crash-loops at boot and
+      ;; shepherd disables it — check the model dir first.
       ;;
       ;; The model is the huihui-ai/Huihui-Qwen4-35B-A3B-abliterated Q4_K_M
       ;; (~35 GB) on /media/models/gguf/SC117 (the 3.4T hot-storage volume).
-      ;; Port 8093 — same as ovms-qwen36.  The two serve different models
-      ;; and will never run at the same time, so they share the port.  caddy's
-      ;; llm.ts.peteches.co.uk already proxies to :8093, so no caddy change
-      ;; is needed.
+      ;;
+      ;; VISION: the base Qwen4-35B-A3B is natively image-text-to-text, but
+      ;; llama.cpp needs the vision tower in a separate mmproj GGUF.  The
+      ;; SC117 abliterated repo ships none; the mmproj here is
+      ;; unsloth/Qwen4-35B-A3B-GGUF's mmproj-F16.gguf (general.architecture
+      ;; = clip, projector_type = qwen3vl_merger, 27 vision blocks), which
+      ;; the b13085 mtmd supports.  Abliteration does not touch the vision
+      ;; tower, so pairing it with the abliterated main model is valid.
+      ;; Without --mmproj the server reports capabilities ["completion"]
+      ;; only and clients never receive images.
       (service llama-server-service-type
                (llama-server-configuration
-                (auto-start? #f)
+                (auto-start? #t)
                 (model-path "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf")
                 (host "0.0.0.0")
                 (port 8093)
                 ;; llama.cpp otherwise reports the full GGUF path as the model
                 ;; id in /v1/models; this alias is what configs/pi/defaults/
                 ;; models.json and settings.json's defaultModel pin.
-                (extra-args (list "--alias" "qwen4-35B-A3B-uncensored"))
-                (open-firewall? #t)))
-      ;; ── OVMS on the Arc Pro B70 (GPU): the fleet's LLM endpoint ────────
-      ;; Intel's own OpenVINO Model Server serving Qwen3.6-35B-A3B INT4, on
-      ;; port 8093 -- the port caddy's llm.ts.peteches.co.uk upstream already
-      ;; points at, so no FUNCTIONAL caddy change is needed.  caddy.scm's
-      ;; comment block for that route IS rewritten in the same commit (it
-      ;; described the deleted shim), but that edit is comment-only and
-      ;; provably derivation-neutral -- HEAD's caddy.scm and the edited copy
-      ;; compute a byte-identical system.drv -- so caddy is not owed a deploy.
-      ;; See (peteches
-      ;; services ovms) for the service's runtime-environment requirements
-      ;; and (peteches packages ovms) for why this is a prebuilt-tarball
-      ;; package rather than a source build (OVMS builds only via Docker +
-      ;; Bazel, and Guix packages neither bazel nor drogon).
+                (extra-args (list "--alias" "qwen4-35B-A3B-uncensored"
+                                  "--mmproj"
+                                  "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M/mmproj-F16.gguf"))
+                (open-firewall? #t)
+                ;; No API key, so scope the :8093 accept instead of leaving
+                ;; it bare: the three tailnet prefixes the ovms instances use
+                ;; (caddy's llm.ts route, the agents-VM bots) plus the LAN
+                ;; prefix, because prometheus.scm's new llama-server job
+                ;; scrapes 192.168.51.206:8093/metrics over the LAN like the
+                ;; node job scrapes :9100.  Loopback needs no rule (the base
+                ;; policy is drop-input, but loopback is accepted separately
+                ;; -- the on-box transcriber reaches :8093 directly).
+                (firewall-sources '("100.64.0.0/10"
+                                    "fd7a:115c:a1e0::/48"
+                                    "fd7a:115c:a6e0::/48"
+                                    "192.168.50.0/23"))))
+      ;; ── OVMS retrieval endpoints on the Arc Pro B70 (GPU) ─────────────
+      ;; Two OVMS instances remain: ovms-embed :8094 and ovms-rerank :8095.
+      ;; The generative ovms-qwen36 instance was removed on 2026-12-09 in
+      ;; favour of the llama-server service above as the fleet's :8093 LLM
+      ;; endpoint; its Qwen3.6-35B-A3B-int4-ov IR remains at
+      ;; /media/models/openvino/Qwen3.6-35B-A3B-int4-ov (19.4 GB) as a
+      ;; candidate for deletion once the swap is proven.
       ;;
-      ;; WHAT IT REPLACED, AND WHY.  This box served LFM2.5-24B-A2B INT8
-      ;; until 2026-11-26, first through a 1095-line hand-written OpenAI shim
-      ;; over the openvino-genai Python bindings
-      ;; (peteches/services/openvino-server.py) and then through OVMS.  Both
-      ;; that instance and the shim are gone: the MODEL was the problem, not
-      ;; the server.  An identical agentic benchmark task (report the exact
-      ;; line counts of three files using only the `read' tool, no shell) was
-      ;; run through real pi subagent sessions and scored by counting
-      ;; repeated n-grams in the transcript:
-      ;;
-      ;;   Qwen3.6-35B-A3B int4 + OVMS + B70      8-gram repeat 2, largest
-      ;;     thinking block 2972 chars, 6 clean tool calls, 3/3 correct, 1m2s
-      ;;   control, remote qwen3.8-max            repeat 1, 1188 chars,
-      ;;     15 clean calls, 3/3 correct, 1m9s
-      ;;   LFM2.5 int8 + OVMS continuous batching, best of four sampling
-      ;;     configs                              repeat 47, 40121 chars,
-      ;;     13 calls, 1/3 correct, 7.5m
-      ;;   LFM2.5 int8 + OVMS 2026.5.0 weekly, CB repeat 407, 89199 chars,
-      ;;     10 calls, 0/3 correct, 10m
-      ;;   LFM2.5 int8 + OVMS --pipeline_type LM  repeat 3, 3664 chars,
-      ;;     5 calls, clean output but then HUNG (30 min timeout)
-      ;;   LFM2.5 Q4_K_M + koboldcpp Vulkan       repeat 5, 7920 chars,
-      ;;     3 calls, 0/3, tool markup leaked as text, 42s
-      ;;   Qwen3.6-35B-A3B Q4_K + koboldcpp Vulkan repeat 0, 22 clean calls,
-      ;;     0/3, starved, 99m then killed
-      ;;
-      ;; Ruled out as the cause of LFM2.5's degeneration, each by direct
-      ;; measurement: abliteration (the official non-abliterated INT4 export
-      ;; spiralled worst, one line repeated 1430x), a missing paged-attention
-      ;; graph fix (the served INT8 graph sha256-matches blaj's
-      ;; `paged-attention' branch, which adds an explicit position_ids
-      ;; Parameter layer), sampling temperature, repetition_penalty,
-      ;; KV-cache size (1.4 GB vs 8 GB made no difference), prefill
-      ;; throughput, and the OVMS version.  Two independent serving stacks
-      ;; (OpenVINO/OVMS and llama.cpp/koboldcpp) both fail with LFM2.5, so
-      ;; the model is the variable.
-      ;;
-      ;; THE MODEL.  HuggingFace `OpenVINO/Qwen3.6-35B-A3B-int4-ov', an
-      ;; official Intel export created 2026-05-20, 19.43 GB total:
-      ;; openvino_language_model.bin 17.99 GB plus openvino_mtp_model.bin
-      ;; 0.44 GB, openvino_text_embeddings_model.bin 0.51 GB and
-      ;; openvino_vision_embeddings_merger_model.bin 0.44 GB.  Intel
-      ;; publishes ONLY INT4 for this model -- there is no int8 or fp16
-      ;; export to choose between, so unlike the LFM2.5 instance this one
-      ;; replaced there is no precision trade-off to re-litigate.
-      ;; config.json says model_type qwen3_5_moe and max_position_embeddings
-      ;; 262144.
-      ;;
-      ;; CONTEXT CEILING, VERIFIED EMPIRICALLY rather than read from config:
-      ;; a 224017-token prompt was accepted; a 280017-token prompt returned
-      ;; `HTTP 400 ... Number of prompt tokens: 280017 exceeds model max
-      ;; length: 262144'.  So the usable window is 262144 and OVMS enforces
-      ;; it.  That number is what configs/pi/defaults/models.json declares
-      ;; as contextWindow and what peteches/home/modules/pi.scm derives
-      ;; reserveTokens from -- move the two together.
-      ;;
-      ;; MEASURED ON OVMS 2026.4.1 / ARC PRO B70, 2026-11-26.  ~35 s to
-      ;; AVAILABLE; `Initializing Language Model Continuous Batching
-      ;; servable' under --pipeline_type AUTO; decode 101.4-101.9 T/s over
-      ;; 1500-token completions, stable across temperature 1.0 / model
-      ;; default / 0; KV cache 1.0 GB allocated dynamically, peaking at
-      ;; 67.6% during the agentic test.  Streaming: prose turns give block
-      ;; order R C F=stop (reasoning strictly before content), tool turns
-      ;; give R T F=tool_calls with incremental tool-call deltas, a
-      ;; deliberate max_tokens=8 truncation returns finish_reason=length,
-      ;; and streaming `usage' is present in the final chunk when
-      ;; stream_options.include_usage is set.  generation_config.json ships
-      ;; temperature 1.0 / top_k 20 / top_p 0.95; pi sends no sampling
-      ;; parameters, so those defaults are what production runs on and what
-      ;; every number here was taken at.
-      ;;
-      ;; PARSERS ARE AUTO-DETECTED -- do not pin them.  The startup log reads
-      ;; `Auto-detected tool_parser: qwen3coder' and `Auto-detected
-      ;; reasoning_parser: qwen3', with no `Minja cannot render' failure
-      ;; (that failure mode was specific to LFM2, whose template the C++
-      ;; minja engine cannot render).  This instance therefore sets neither
-      ;; `tool-parser' nor `reasoning-parser'; both now default to #f in
-      ;; (peteches services ovms), which omits the flags entirely.  The
-      ;; retired LFM2.5 instance pinned both to `lfm2', which is wrong for
-      ;; Qwen.
-      ;;
-      ;; PREFIX CACHING IS THE WHOLE GAME -- 8.2x, never turn it off.  Cold
-      ;; prefill of a 44817-token prompt took 30.84 s (1453 T/s); the SAME
-      ;; prompt repeated with --enable_prefix_caching took 3.78 s (11850 T/s
-      ;; effective).  Multi-turn agent work re-sends almost the whole
-      ;; conversation every turn, so this is the difference between a viable
-      ;; backend and an unusable one: koboldcpp on the same card, which has
-      ;; no GPU-resident prefix cache, spent 99 minutes and never finished
-      ;; the task OVMS finished in 62 seconds.  `enable-prefix-caching?'
-      ;; defaults to #t in the record, so it is not set explicitly here.
-      ;;
-      ;; MTP / SPECULATIVE DECODING: TESTED AND REJECTED.  Do not add
-      ;; --draft_model_path.  The IR ships openvino_mtp_model.xml/.bin and
-      ;; config.json carries "mtp_num_hidden_layers": 1, so
-      ;; `--draft_model_path <same model dir> --draft_device GPU' does start
-      ;; -- it logs `Draft model strategy: MTP (Multi-Token Prediction)' and
-      ;; switches the servable to `Initializing Visual Language Model
-      ;; Continuous Batching servable', because the IR also contains a vision
-      ;; embeddings merger.  But:
-      ;;   * It is MUTUALLY EXCLUSIVE WITH PREFIX CACHING.  With both
-      ;;     enabled the first request aborts the executor -- `Check
-      ;;     '!m_scheduler->get_config().enable_prefix_caching' failed at
-      ;;     continuous_batching/pipeline_impl.cpp:388: Linear-attention
-      ;;     verifier speculative decoding requires
-      ;;     enable_prefix_caching=false (not yet supported).' -- and OVMS
-      ;;     then SEGFAULTS rather than failing gracefully (dmesg:
-      ;;     `ovms[6824]: segfault at 55ec78d2662e ip 000055e8f4e31173 ...
-      ;;     in ovms[3c3173,55e8f4a6e000+21be000]').
-      ;;   * Measured with prefix caching OFF: decode 104-110 T/s against the
-      ;;     101.4-101.9 baseline, but the repeated 44817-token prompt cost
-      ;;     31.92 s instead of 3.78 s -- no reuse at all.  That is +5-10%
-      ;;     decode in exchange for 8.4x worse prefill on every turn after
-      ;;     the first: over a 20-turn agent session, roughly +560 s of
-      ;;     prefill to save ~18 s of decode.  Prefix caching wins by ~30x.
-      ;;   * It forces greedy decoding (the binary contains `WARNING: MTP
-      ;;     greedy decoding enforced: setting do_sample to false and
-      ;;     num_beams to 1.' and `Overriding num_assistant_tokens to default
-      ;;     value of 5 for MTP decoding') AND CHANGES GREEDY OUTPUT:
-      ;;     baseline greedy produced 6100 chars of reasoning and 1077 of
-      ;;     content, MTP greedy produced 6627 and 50.  Greedy speculative
-      ;;     decoding should be token-exact, so that is a correctness concern
-      ;;     independent of speed.
-      ;;
-      ;; model-name MUST stay "Qwen3.6-35B-A3B-int4-ov".  OVMS routes
-      ;; requests by --model_name and /v1/models returns it verbatim, and
-      ;; configs/pi/defaults/models.json pins that exact id, so any other
-      ;; value 404s every pi request.  During testing it was temporarily
-      ;; spoofed as "LFM2.5-24B-A2B-int8-ov" so the then-live client config
-      ;; kept working; that must not survive into this file.
-      ;;
-      ;; The same client/server coupling runs the other way for the
-      ;; `developer' role and is a LIVE PRODUCTION REQUIREMENT: pi computes
-      ;; the instruction role as `model.reasoning &&
-      ;; compat.supportsDeveloperRole ? "developer" : "system"', this
-      ;; provider sets reasoning true, and Qwen3's chat template validates
-      ;; roles -- measured against this endpoint, role=system OK,
-      ;; role=user OK, role=developer HTTP 400 "Unexpected message role."
-      ;; So configs/pi/defaults/models.json must carry
-      ;; "supportsDeveloperRole": false or every single pi request 400s in
-      ;; under a second.  LFM2.5's template tolerated `developer', which is
-      ;; why six hours of LFM2.5 testing never surfaced it.  See (peteches
-      ;; home modules pi).
-      ;;
-      ;; target-device "GPU" is unambiguous on this VM despite it also
-      ;; holding an RTX 4090 (reserved for ComfyUI, never used for LLM
-      ;; inference): (peteches services ovms) synthesises a per-instance
-      ;; OpenCL vendors directory containing only intel.icd, so OVMS cannot
-      ;; enumerate the NVIDIA card or a pocl pseudo-GPU.  Pointing
-      ;; OCL_ICD_VENDORS at the whole profile merge is exactly what let an
-      ;; earlier hand-run select the 4090 and fail to allocate.
-      ;;
-      ;; open-firewall? #t with the same three tailnet CIDRs caddy arrives
-      ;; over (caddy dials the MagicDNS name, and Go's dialer may resolve it
-      ;; to either the CGNAT v4 or the ULA v6 address).  ovms-firewall-rules
-      ;; REFUSES to compile open-firewall? #t with no api-key-file and no
-      ;; sources, so the CIDRs are not optional.  Loopback is untouched, so
-      ;; on-box health checks still work.
-      ;; ALL THREE OVMS instances live in ONE service value (a list) rather
-      ;; than three separate `(service ovms-service-type ...)' forms, so that
+      ;; Both instances live in ONE service value (a list) rather than two
+      ;; separate `(service ovms-service-type ...)' forms, so that
       ;; ovms-accounts' dedup-by-user-name actually runs.  As separate
       ;; instances each contributes its own `ovms' user and group, and Guix
       ;; warns "the following accounts appear more than once: ovms" -- which
-      ;; lands duplicate /etc/passwd lines rather than erroring, so it is easy
-      ;; to miss.  The list form is exactly what ovms-configs in (peteches
-      ;; services ovms) exists to accept, and dedup is verified to hold at
-      ;; three configs (ovms-accounts returns exactly one user-group and one
-      ;; user-account; /etc/passwd has a single `ovms' line).  Per-instance
-      ;; state and log dirs still differ, because those are keyed on
-      ;; service-name, not on the shared account; the first config asking for
-      ;; a given user name wins that account's home-directory field, which is
-      ;; harmless only because OVMS writes nothing to $HOME -- see
-      ;; ovms-resolved-state-dir.
+      ;; lands duplicate /etc/passwd lines rather than erroring, so it is
+      ;; easy to miss.  The list form is exactly what ovms-configs in
+      ;; (peteches services ovms) exists to accept.  Per-instance state and
+      ;; log dirs still differ, because those are keyed on service-name, not
+      ;; on the shared account; OVMS writes nothing to $HOME either way.
       (service ovms-service-type
                (list
-                (ovms-server-configuration
-                 (service-name "ovms-qwen36")
-                 (model-name "Qwen3.6-35B-A3B-int4-ov")
-                 (model-path "/media/models/openvino/Qwen3.6-35B-A3B-int4-ov")
-                 (port 8093)
-                 (host "0.0.0.0")
-                 (target-device "GPU")
-                 (pipeline-type "AUTO")
-                 (auto-start? #t)
-                 (open-firewall? #t)
-                 (firewall-sources '("100.64.0.0/10"
-                                     "fd7a:115c:a1e0::/48"
-                                     "fd7a:115c:a6e0::/48"))
-                  (cache-size 8)
-                  (max-num-seqs 16))
       ;; ==================================================================
       ;; CLIENT CONTRACT for the retrieval endpoints (ovms-embed :8094 and
       ;; ovms-rerank :8095).  Everything below is work the CLIENT must do --
@@ -1284,10 +1134,10 @@
       ;;   5. a bigger embedder -- LAST: ~1 point for 13x the parameters at
       ;;      the top of the board, and it forces a full corpus re-embed.
       ;; ==================================================================
-      ;; ── OVMS embeddings on the Arc Pro B70 (second instance) ──────────
+      ;; ── OVMS embeddings on the Arc Pro B70 (first instance) ───────────
       ;; OpenVINO/Qwen3-Embedding-0.6B-int8-ov on port 8094, proxied by caddy
       ;; as embeddings.ts.peteches.co.uk.  English RAG retrieval, always-on
-      ;; alongside ovms-qwen36 above.
+      ;; alongside llama-server above.
       ;;
       ;; WHY THIS MODEL, AND WHY NOT NV-EMBED-V2.  NV-Embed-v2 was the
       ;; original choice on MTEB merit (Eng-v2 Retrieval 62.84) and is
@@ -1538,13 +1388,13 @@
       ;; any of this testing; neither production servable was affected.
       ;;
       ;; `model-name' is the CLIENT-VISIBLE id and is deliberately a STABLE
-      ;; ALIAS rather than the IR directory name, unlike ovms-qwen36 above.
-      ;; That is a considered departure: swapping the embedding model then
-      ;; needs no client change, whereas pinning the IR name is precisely what
-      ;; forced the Qwen3.6 migration to temporarily spoof its own model-name
-      ;; to keep pi working (see ovms-qwen36's comment and the COUPLING TRAP
-      ;; note in (peteches services ovms)).  Clients POSTing here must send
-      ;; "model": "embeddings".
+      ;; ALIAS rather than the IR directory name.  That is a considered
+      ;; departure: swapping the embedding model then needs no client
+      ;; change, whereas pinning the IR name is precisely what forced the
+      ;; Qwen3.6 migration to temporarily spoof its own model-name to keep
+      ;; pi working (see the COUPLING TRAP note in (peteches services ovms),
+      ;; and comfyui.scm's git history for the removed ovms-qwen36
+      ;; instance).  Clients POSTing here must send "model": "embeddings".
       ;;
       ;; The generation-only flags are NOT rendered for this instance, and
       ;; that is load-bearing.  OVMS rejects --pipeline_type and all three
@@ -1558,7 +1408,7 @@
       ;; option-parse error that does not obviously point at the service
       ;; type.  qwen36's rendered command line is unchanged by that guard.
       ;;
-      ;; auto-start? #t, so all three ovms instances come up on every boot.
+      ;; auto-start? #t, so both ovms instances come up on every boot.
       ;; The IR
       ;; is already on disk at model-path below (613 MB), downloaded and
       ;; proven end-to-end on port 8099 -- AVAILABLE, real /v3/embeddings

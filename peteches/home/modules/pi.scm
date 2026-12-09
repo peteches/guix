@@ -74,8 +74,9 @@
 ;;; The default models.json wires up koboldcpp.ts.peteches.co.uk (Caddy's
 ;;; reverse proxy onto the comfyui VM's koboldcpp instance) and
 ;;; llm.ts.peteches.co.uk (Caddy's reverse proxy onto the same VM's
-;;; OpenVINO Model Server — Qwen3.6-35B-A3B INT4 on the Intel Arc Pro B70,
-;;; see peteches/systems/comfyui.scm) as custom providers. configs/pi/
+;;; llama-server — Qwen4-35B-A3B-abliterated Q4_K_M via llama.cpp/Vulkan on
+;;; the Intel Arc B70, see peteches/systems/comfyui.scm) as custom providers.
+;;; configs/pi/
 ;;; defaults/settings.json declares llm as the default model
 ;;; (defaultProvider/defaultModel), so pi's startup selection lands there
 ;;; on every account that uses this config.  The llm provider replaced
@@ -84,12 +85,16 @@
 ;;; so the old hostname no longer resolves to anything.
 ;;;
 ;;; BACKEND HISTORY, because a lot of the measurement below is attached to
-;;; the older ones.  llm.ts.peteches.co.uk:8093 has had three backends:
+;;; the older ones.  llm.ts.peteches.co.uk:8093 has had four backends:
 ;;;   1. a 1095-line hand-written OpenAI shim over openvino-genai
 ;;;      (peteches/services/openvino-server.py) serving LFM2.5-24B-A2B int8;
 ;;;   2. Intel's OpenVINO Model Server (peteches/services/ovms.scm) serving
 ;;;      the same LFM2.5 export;
-;;;   3. OVMS serving Qwen3.6-35B-A3B INT4 — CURRENT, since 2026-11-26.
+;;;   3. OVMS serving Qwen3.6-35B-A3B INT4, since 2026-11-26;
+;;;   4. llama.cpp's llama-server (peteches/services/llama-server.scm)
+;;;      serving Qwen4-35B-A3B-abliterated-UD-Q4_K_M (+ mmproj vision) —
+;;;      CURRENT, since 2026-12-09; the OVMS Qwen3.6 instance was removed
+;;;      from comfyui in the same change.
 ;;; The shim, its service type and its test probe were deleted at (3);
 ;;; LFM2.5 was retired because it degenerated on multi-turn agent work under
 ;;; two independent serving stacks (8-gram repeat 47-407 and thinking blocks
@@ -286,38 +291,42 @@
 ;;;   R < 1.25 * M   budget becomes 0.8 * R and SHRINKS below M -- the
 ;;;                  generation cap is now the wasted half
 ;;;
-;;; CURRENT ARITHMETIC for llm/Qwen3.6-35B-A3B-int4-ov, at the optimum:
+;;; CURRENT ARITHMETIC for llm/qwen4-35B-A3B-uncensored, at the optimum:
 ;;;
-;;;   M            = 24576                      (models.json)
-;;;   R            = 1.25 * M = 30720           (settings.json)
-;;;   trigger      = 262144 - 30720 = 231424
-;;;   summary budget = min(floor(0.8 * 30720), 24576)
-;;;                  = min(24576, 24576) = 24576
+;;;   M            = 16384                      (models.json)
+;;;   R            = 1.25 * M = 20480           (settings.json)
+;;;   contextWindow= 169216                     (models.json -- set to the
+;;;                  n_ctx llama-server ACTUALLY allocates (verified via
+;;;                  /v1/models on 2026-12-09), not the 210176 the no-mmproj
+;;;                  load used to report: the vision tower eats 40960)
+;;;   trigger      = 169216 - 20480 = 148736
+;;;   summary budget = min(floor(0.8 * 20480), 16384)
+;;;                  = min(16384, 16384) = 16384
 ;;;   worst case   = a prompt sitting exactly at the trigger plus a full
-;;;                  generation = 231424 + 24576 = 256000 < 262144.  That FITS
+;;;                  generation = 148736 + 16384 = 165120 < 169216.  That FITS
 ;;;                  **only if the trigger figure is accurate**, and it is an
 ;;;                  ESTIMATE: this same file documents pi's chars/4 fallback as
-;;;                  measured up to 1.43x LOW, and 191424 * 1.43 is ~274k, past
-;;;                  the ceiling.  Two things BOUND that risk without removing
-;;;                  it -- `supportsUsageInStreaming: true' means the provider's
-;;;                  real token counts are used except immediately after a
-;;;                  compaction or context_edit entry (see the
-;;;                  estimateProjectedContextTokens note above), and OVMS
-;;;                  answers an over-ceiling prompt with a precise HTTP 400
-;;;                  naming both numbers instead of the shim's silent 500 that
-;;;                  pi retried three times.  So the residual failure mode is a
-;;;                  LOUD 400 on post-compaction turns, not a silent one-token
-;;;                  reply -- acceptable, but do not read 256000 < 262144 as a
-;;;                  guarantee.
-;;;   summarised prefix = 231424 - 40000 (keepRecentTokens) = 191424
-;;;                  estimated, against a server ceiling verified to accept
-;;;                  224 017 real tokens
+;;;                  measured up to 1.43x LOW, and 108736 * 1.43 is ~155k,
+;;;                  WITHIN the ceiling this time.  Two further things BOUND
+;;;                  the residual risk -- `supportsUsageInStreaming: true'
+;;;                  means the provider's real token counts are used except
+;;;                  immediately after a compaction or context_edit entry (see
+;;;                  the estimateProjectedContextTokens note above), and the
+;;;                  server answers an over-ceiling prompt with a precise HTTP
+;;;                  error naming the numbers instead of a silent 500 that pi
+;;;                  retried three times.  So the residual failure mode is a
+;;;                  LOUD error on post-compaction turns, not a silent
+;;;                  one-token reply.
+;;;   summarised prefix = 148736 - 40000 (keepRecentTokens) = 108736
+;;;                  estimated, against the 169216 allocated n_ctx
 ;;;
-;;; The previous R was 40960, sized against a 131072 window where it
-;;; deliberately OVERSHOT the 1.25 * M optimum to buy 16384 tokens of slack
-;;; for two shim-era risks: openvino-server.py never checked the prompt
-;;; ceiling (so an overshoot was a silent 500 pi retried three times), and
-;;; the chars/4 estimate was measured 1.43x LOW on koboldcpp's tokenizer.
+;;; R history: 40960 (131072-window era, deliberately OVERSHOT the 1.25 * M
+;;; optimum to buy 16384 tokens of slack for two shim-era risks: the retired
+;;; openvino-server.py shim never checked the prompt ceiling -- a silent 500
+;;; pi retried three times -- and the chars/4 estimate was measured 1.43x LOW
+;;; on koboldcpp's tokenizer), then 30720 (sized against the Qwen3.6 entry's
+;;; M=24576 on the OVMS backend), then 20480 on 2026-12-09 when the backend
+;;; moved to llama-server/qwen4 and M dropped to 16384.
 ;;; With a 262144 window, a server that returns a precise 400 at the
 ;;; ceiling, and provider-accurate usage restored, the optimum is both
 ;;; correct and safe -- 256000 of 262144 used in the worst case, with

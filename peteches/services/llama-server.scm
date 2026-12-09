@@ -4,13 +4,16 @@
 ;;; on the Intel Arc B70 via ggml's Vulkan backend.
 ;;;
 ;;; The default package is (peteches packages llama-cpp-qwen4)'s
-;;; llama-cpp-qwen4: llama.cpp at b12211 (the stock channel package is
-;;; b10318 and rejects this model's `qwen4exp' architecture), built with
-;;; the *vendored* ggml (LLAMA_USE_SYSTEM_GGML=OFF — b12211 needs the
-;;; newer ggml API) and -DGGML_VULKAN=ON, so the Vulkan backend is a
-;;; libggml-vulkan.so built into that package's own lib dir.  ggml
-;;; dlopens backends from next to the main libggml.so, so no
-;;; GGML_BACKEND_DIR wiring is needed.
+;;; llama-cpp-qwen4: llama.cpp at b13085 (the stock channel package is
+;;; b10318 and rejects this model's `qwen4exp' architecture AND its
+;;; `qwen4' pre-tokeniser), built with the *vendored* ggml
+;;; (LLAMA_USE_SYSTEM_GGML=OFF — b13085 needs the newer ggml API) and
+;;; -DGGML_VULKAN=ON, so the Vulkan backend is a libggml-vulkan.so
+;;; built into that package's own lib dir.  ggml dlopens backends from
+;;; next to the main libggml.so, so no GGML_BACKEND_DIR wiring is
+;;; needed.  Vision works via `--mmproj' pointing at a separate mmproj
+;;; GGUF (see comfyui.scm's llama-server block); without it the server
+;;; reports capabilities ["completion"] only.
 ;;;
 ;;; This is the replacement for the strata engine on the comfyui box: the
 ;;; Q4_K_XL-V2 abliterated GGUF is a *standard* GGUF (no GSQ-RCO native
@@ -103,7 +106,16 @@
 
   ;; Only open the firewall when intentionally serving beyond localhost.
   (open-firewall? llama-server-configuration-open-firewall?
-                  (default #f)))
+                  (default #f))
+
+  ;; When open-firewall? is #t, narrow the accept to these CIDRs (one rule
+  ;; per entry: `ip saddr' for v4, `ip6 saddr' for v6 -- the firewall chain
+  ;; lives in an inet table).  Empty means a bare `tcp dport <port> accept',
+  ;; reachable from every interface the VM has; llama-server runs with no
+  ;; API key, so callers that should only be the tailnet want the same three
+  ;; prefixes the comfyui ovms instances use.
+  (firewall-sources llama-server-configuration-firewall-sources
+                    (default '())))
 
 ;;; ── Resolved defaults ────────────────────────────────────────────────────
 
@@ -213,16 +225,26 @@
            (stop #~(make-kill-destructor))))))
 
 (define (llama-server-firewall-rules config)
-  (if (llama-server-configuration-open-firewall? config)
-      (nftables-rules
-       (input (list (string-append "tcp dport "
-                                   (number->string
-                                    (llama-server-configuration-port config))
-                                   " accept comment \""
-                                   (llama-server-configuration-service-name
-                                    config)
-                                   "\""))))
-      (nftables-rules (input '()))))
+  (if (not (llama-server-configuration-open-firewall? config))
+      (nftables-rules (input '()))
+      (let ((rule-suffix
+             (string-append "tcp dport "
+                            (number->string
+                             (llama-server-configuration-port config))
+                            " accept comment \""
+                            (llama-server-configuration-service-name
+                             config)
+                            "\""))
+            (sources (llama-server-configuration-firewall-sources config)))
+        (nftables-rules
+         (input (if (null? sources)
+                    (list rule-suffix)
+                    (map (lambda (cidr)
+                           (string-append
+                            (if (string-index cidr #\:)
+                                "ip6 saddr " "ip saddr ")
+                            cidr " " rule-suffix))
+                         sources)))))))
 
 ;;; ── Service type ─────────────────────────────────────────────────────────
 

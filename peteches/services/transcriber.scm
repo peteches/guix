@@ -49,7 +49,7 @@
 ;;
 ;; Minutes: `summarize=true' posts the speaker-labelled transcript to an
 ;; OpenAI-compatible endpoint for meeting minutes plus task allocation — who
-;; was assigned what.  On comfyui that is the ovms-qwen36 OVMS instance on
+;; was assigned what.  On comfyui that is the llama-server instance on
 ;; loopback :8093 (set explicitly; the record's `http://127.0.0.1:8000'
 ;; default is dead since strata's 2026-11-27 retirement — see
 ;; summarizer-base-url below).  The server writes nothing:
@@ -220,12 +220,13 @@
   ;; hole or tailnet hop.  An empty model id means "ask /v1/models".
   ;;
   ;; STALE DEFAULT (2026-11-27): `http://127.0.0.1:8000' below was strata,
-  ;; which was retired from comfyui in favour of OVMS — nothing listens on
-  ;; :8000 any more, so the default is dead.  The value is deliberately
-  ;; UNCHANGED (changing it would alter the service derivation for a field
-  ;; every real wiring overrides anyway): comfyui sets summarizer-base-url to
-  ;; the ovms-qwen36 instance (http://127.0.0.1:8093) and summarizer-model to
-  ;; `Qwen3.6-35B-A3B-int4-ov' explicitly.  Any NEW host wiring this service
+  ;; which was retired from comfyui in favour of OVMS and later llama-server
+  ;; — nothing listens on :8000 any more, so the default is dead.  The value
+  ;; is deliberately UNCHANGED (changing it would alter the service derivation
+  ;; for a field every real wiring overrides anyway): comfyui sets
+  ;; summarizer-base-url to the llama-server instance
+  ;; (http://127.0.0.1:8093) and summarizer-model to
+  ;; `qwen4-35B-A3B-uncensored' explicitly.  Any NEW host wiring this service
   ;; MUST set both fields explicitly rather than inherit the dead default.
   (summarizer-base-url transcriber-configuration-summarizer-base-url
                        (default "http://127.0.0.1:8000"))
