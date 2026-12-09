@@ -188,14 +188,32 @@
          (log-file (llama-server-resolved-log-file config))
          (log-dir (dirname log-file)))
     #~(begin
-        (use-modules (guix build utils))
+        (use-modules (guix build utils)
+                     (srfi srfi-1))
         (let* ((pw (getpwnam #$user))
                (uid (passwd:uid pw))
                (gid (passwd:gid pw)))
           (for-each (lambda (dir)
                       (mkdir-p dir)
                       (chown dir uid gid))
-                    (list #$state-dir #$log-dir))))))
+                    (list #$state-dir #$log-dir))
+          ;; Recursively chown the state directory.  Subdirectories like
+          ;; .cache/mesa_shader_cache can be left behind by a previous
+          ;; service user (the .cache dir was once owned by `alltalk',
+          ;; uid 972, after the strata engine was replaced), and a stale
+          ;; ownership there silently disables the Vulkan shader cache:
+          ;; llama-server logs `Failed to create ... mesa_shader_cache
+          ;; (Permission denied)---disabling` and recompiles shaders on
+          ;; every start.  mkdir-p/chown above only fix the top level.
+          (define (chown-tree dir)
+            (chown dir uid gid)
+            (for-each (lambda (entry)
+                        (let ((path (string-append dir "/" entry)))
+                          (if (is-directory? path)
+                              (chown-tree path))))
+                      (scandir dir
+                               (lambda (f) (not (member f '("." "..")))))))
+          (chown-tree #$state-dir)))))
 
 (define (llama-server-shepherd-service config)
   (let* ((service-name (llama-server-configuration-service-name config))
