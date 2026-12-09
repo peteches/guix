@@ -85,9 +85,9 @@
 ;; results it already has instead of answering "that came back empty".  The version stays at
 ;; 0.4.0 on purpose: what is deployed is already 0.4.0, so only the store path's hash moves.  Bump the commit together with the sha256
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
-;; Pinned commit a19590d: character-sheet canonical reference + nude-clothes caveat (a19590d), on top of
-;; 990543c (generate_image two-workflow tool + reference library) and 1cea272 (stale-model fix).
-(define-public ai-bots-commit "a19590da1ee8c4a8d8a74186e2fc639260c261fa")
+;; Pinned commit edbc0b0: the two-references-dropped-wrong-loader fix (edbc0b0), on top of a19590d
+;; (character-sheet reference) and 990543c (generate_image two-workflow tool + reference library).
+(define-public ai-bots-commit "edbc0b0612db34eb1d1ab787ef53e4c0da9b3be0")
 
 (define-public ai-bots
   (package
@@ -145,7 +145,12 @@
       ;;   expected hash: 11aln0xi62xb1h38c0a347am5gxqq186gizlcmq1ymkvkh9xna4y
       ;;   actual hash:   1k3dbdqhib95j4ga0nyxnxgdbpim42vq8vvqc51gd70jgzwnryb5
       ;; pasted back verbatim below.
-       (sha256 (base32 "1k3dbdqhib95j4ga0nyxnxgdbpim42vq8vvqc51gd70jgzwnryb5"))))
+      ;; Same ritual at edbc0b0 (two-reference loader fix): poisoned …ryb5 → …ryb6, and
+      ;; `guix build -L . -m /tmp/manifest-ai-bots.scm' answered
+      ;;   expected hash: 1k3dbdqhib95j4ga0nyxnxgdbpim42vq8vvqc51gd70jgzwnryb6
+      ;;   actual hash:   1yc58l0m61i6hp9zc1974wpn3jwhqqqcz9dwv7ml5qfapd48mcxw
+      ;; pasted back verbatim below.
+       (sha256 (base32 "1yc58l0m61i6hp9zc1974wpn3jwhqqqcz9dwv7ml5qfapd48mcxw"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
