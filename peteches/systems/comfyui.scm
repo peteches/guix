@@ -924,6 +924,19 @@
                 ;; concurrent clients -- pi sessions on every repo plus
                 ;; their subagents, SillyTavern and the bots all share it.
                 ;;
+                ;; --kv-unified MUST be passed explicitly alongside it.  The
+                ;; server only enables kv_unified on the AUTO path
+                ;; (--parallel left unset / -1); pinning --parallel 4 turns
+                ;; it off, which silently re-partitions the pool into four
+                ;; hard 65536-token slots (n_ctx_seq = n_ctx / n_seq_max)
+                ;; instead of one shared 262144-token pool where every slot
+                ;; may grow to the full size.  That is exactly what happened
+                ;; on 2026-12-09 22:24: this very pin, added without
+                ;; --kv-unified, made the server reject a 71953-token pi
+                ;; request with "exceeds the available context size
+                ;; (65536 tokens)" -- every prior start of the day had
+                ;; logged "n_ctx_slot = 133888..262144, kv_unified = 'true'".
+                ;;
                 ;; RISK NOTE: an explicit --ctx-size removes the auto-fit
                 ;; fallback -- if VRAM is contested at start the service
                 ;; crash-loops instead of degrading to a smaller context.
@@ -937,6 +950,7 @@
                 ;; id in /v1/models; this alias is what configs/pi/defaults/
                 ;; models.json and settings.json's defaultModel pin.
                 (extra-args (list "--alias" "qwen4-35B-A3B-uncensored"
+                                  "--kv-unified"
                                   "--cache-type-k" "q8_0"
                                   "--cache-type-v" "q8_0"
                                   "--mmproj"
