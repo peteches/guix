@@ -85,7 +85,9 @@
 ;; results it already has instead of answering "that came back empty".  The version stays at
 ;; 0.4.0 on purpose: what is deployed is already 0.4.0, so only the store path's hash moves.  Bump the commit together with the sha256
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
-(define-public ai-bots-commit "1cea2721322dd4fad6c4787a57a2d2dd9e1ef147")
+;; Pinned commit 990543c: the two-workflow generate_image tool + reference library (9919bb7) and the
+;; workflow archive move (990543c), on top of 1cea272 (stale-model fix), 323d9a0 (appraisal note).
+(define-public ai-bots-commit "990543c0721c75d60572b23f36c41252865c07c8")
 
 (define-public ai-bots
   (package
@@ -133,7 +135,12 @@
       ;;   actual hash:   15nh2p6da4vh4lwxgxa7581q6i43j4pm83q8vaj7mm71md9dva6g
       ;; for /gnu/store/gnd0g3a1rwj6qylvdgxy9k3ssdg0ym0r-ai-bots-0.4.0-checkout; pasted back verbatim it built
       ;; /gnu/store/a304rpz32mvy6ryz9hxj56psyh22fgml-ai-bots-0.4.0.
-       (sha256 (base32 "15nh2p6da4vh4lwxgxa7581q6i43j4pm83q8vaj7mm71md9dva6g"))))
+      ;; Same ritual at 990543c (generate_image + reference library, archiving the retired workflows):
+      ;; poisoned …dva6g → …dva6h, and `guix build -L . -m /tmp/manifest-ai-bots.scm' answered
+      ;;   expected hash: 15nh2p6da4vh4lwxgxa7581q6i43j4pm83q8vaj7mm71md9dva6h
+      ;;   actual hash:   11aln0xi62xb1h38c0a347am5gxqq186gizlcmq1ymkvkh9xna4x
+      ;; for /gnu/store/cm2gsq1lpdbcqzmf4j2h8fm1ldvb9c4m-ai-bots-0.4.0-checkout; pasted back verbatim below.
+       (sha256 (base32 "11aln0xi62xb1h38c0a347am5gxqq186gizlcmq1ymkvkh9xna4x"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
