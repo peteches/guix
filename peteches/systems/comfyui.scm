@@ -696,7 +696,19 @@
 	       ;; memory for ComfyUI sessions.
 	       (comfyui-custom-node
 		(name "geiru_context_suite")
-		(git-repo-url "https://github.com/roycho87/geiru_context_suite")))))))
+		(git-repo-url "https://github.com/roycho87/geiru_context_suite"))
+	       ;; Animation assistance nodes + bundled workflows (pose/animation
+	       ;; helpers).  requirements.txt pulls mediapipe; opencv-python's
+	       ;; highgui libgthread issue is already covered by the glib
+	       ;; LD_LIBRARY_PATH entry in ld-library-paths above.
+	       (comfyui-custom-node
+		(name "ComfyUI_Animation_Nodes_and_Workflows")
+		(git-repo-url "https://github.com/Isi-dev/ComfyUI_Animation_Nodes_and_Workflows"))
+	       ;; ComfyMath — symbolic tensor/math expression nodes.  Only
+	       ;; depends on numpy (already present).
+	       (comfyui-custom-node
+		(name "ComfyMath")
+		(git-repo-url "https://github.com/evanspearman/ComfyMath")))))))
       ;; AllTalk TTS v2 — the GPU TTS server SillyTavern (agents VM) talks to,
       ;; replacing the CPU Kokoro path (retired koboldcpp --ttsmodel): XTTS v2 on the
       ;; 4090 generates several times realtime with per-voice emotional
