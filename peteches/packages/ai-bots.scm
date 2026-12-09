@@ -85,9 +85,9 @@
 ;; results it already has instead of answering "that came back empty".  The version stays at
 ;; 0.4.0 on purpose: what is deployed is already 0.4.0, so only the store path's hash moves.  Bump the commit together with the sha256
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
-;; Pinned commit edbc0b0: the two-references-dropped-wrong-loader fix (edbc0b0), on top of a19590d
-;; (character-sheet reference) and 990543c (generate_image two-workflow tool + reference library).
-(define-public ai-bots-commit "edbc0b0612db34eb1d1ab787ef53e4c0da9b3be0")
+;; Pinned commit f18fba9: smaller generations + Telegram-10MiB-safe sends (f18fba9), on top of
+;; edbc0b0 (two-reference loader fix), a19590d (character-sheet reference), 990543c (two-workflow tool).
+(define-public ai-bots-commit "f18fba978a77a389f06e7549df40292d5dcf1ece")
 
 (define-public ai-bots
   (package
@@ -150,7 +150,12 @@
       ;;   expected hash: 1k3dbdqhib95j4ga0nyxnxgdbpim42vq8vvqc51gd70jgzwnryb6
       ;;   actual hash:   1yc58l0m61i6hp9zc1974wpn3jwhqqqcz9dwv7ml5qfapd48mcxw
       ;; pasted back verbatim below.
-       (sha256 (base32 "1yc58l0m61i6hp9zc1974wpn3jwhqqqcz9dwv7ml5qfapd48mcxw"))))
+      ;; Same ritual at f18fba9 (smaller generations, Telegram-safe sends): poisoned …cxw → …cxx,
+      ;; and `guix build -L . -m /tmp/manifest-ai-bots.scm' answered
+      ;;   expected hash: 1yc58l0m61i6hp9zc1974wpn3jwhqqqcz9dwv7ml5qfapd48mcxx
+      ;;   actual hash:   1f782raw0p23fwayakvrywrwnx2jnay8l0860yznd5qchlnjl30m
+      ;; pasted back verbatim below.
+       (sha256 (base32 "1f782raw0p23fwayakvrywrwnx2jnay8l0860yznd5qchlnjl30m"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
