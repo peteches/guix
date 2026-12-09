@@ -295,30 +295,36 @@
 ;;;
 ;;;   M            = 16384                      (models.json)
 ;;;   R            = 1.25 * M = 20480           (settings.json)
-;;;   contextWindow= 169216                     (models.json -- set to the
-;;;                  n_ctx llama-server ACTUALLY allocates (verified via
-;;;                  /v1/models on 2026-12-09), not the 210176 the no-mmproj
-;;;                  load used to report: the vision tower eats 40960)
-;;;   trigger      = 169216 - 20480 = 148736
+;;;   contextWindow= 131072                     (models.json -- POLICY, not
+;;;                  the server's ceiling.  llama-server's unified KV pool is
+;;;                  pinned at --ctx-size 262144 with q8_0 K/V caches
+;;;                  (comfyui.scm, 2026-12-09) and is SHARED by every client:
+;;;                  pi sessions on every repo, their subagents, SillyTavern,
+;;;                  the bots.  Half the pool means two concurrent pi sessions
+;;;                  can each run to their worst case and still fit inside it.
+;;;                  The old 169216 (the auto-fit n_ctx of the day) let one
+;;;                  session take 64% of the real 133888 pool by itself --
+;;;                  that is how the 2026-12-09 "Context size has been
+;;;                  exceeded" failures happened; see comfyui.scm's
+;;;                  llama-server comment for the incident.)
+;;;   trigger      = 131072 - 20480 = 110592
 ;;;   summary budget = min(floor(0.8 * 20480), 16384)
 ;;;                  = min(16384, 16384) = 16384
 ;;;   worst case   = a prompt sitting exactly at the trigger plus a full
-;;;                  generation = 148736 + 16384 = 165120 < 169216.  That FITS
-;;;                  **only if the trigger figure is accurate**, and it is an
-;;;                  ESTIMATE: this same file documents pi's chars/4 fallback as
-;;;                  measured up to 1.43x LOW, and 108736 * 1.43 is ~155k,
-;;;                  WITHIN the ceiling this time.  Two further things BOUND
-;;;                  the residual risk -- `supportsUsageInStreaming: true'
-;;;                  means the provider's real token counts are used except
-;;;                  immediately after a compaction or context_edit entry (see
-;;;                  the estimateProjectedContextTokens note above), and the
-;;;                  server answers an over-ceiling prompt with a precise HTTP
-;;;                  error naming the numbers instead of a silent 500 that pi
-;;;                  retried three times.  So the residual failure mode is a
-;;;                  LOUD error on post-compaction turns, not a silent
-;;;                  one-token reply.
-;;;   summarised prefix = 148736 - 40000 (keepRecentTokens) = 108736
-;;;                  estimated, against the 169216 allocated n_ctx
+;;;                  generation = 110592 + 16384 = 126976 < 131072 (the same
+;;;                  4096-token single-session margin as before), and two such
+;;;                  sessions = 253952 < the 262144 server pool.  The trigger
+;;;                  figure is an ESTIMATE (pi's chars/4 fallback measured up
+;;;                  to 1.43x LOW on koboldcpp-era tokenizers); the residual
+;;;                  risk is bounded as before -- `supportsUsageInStreaming:
+;;;                  true' means provider-accurate counts except immediately
+;;;                  after a compaction or context_edit entry, where the floor
+;;;                  is keepRecentTokens + summary ~= 56k, and 56k * 1.43 is
+;;;                  ~80k, well inside 131072.  A genuine overshoot is a LOUD
+;;;                  HTTP error naming the numbers, not a silent one-token
+;;;                  reply.
+;;;   summarised prefix = 110592 - 40000 (keepRecentTokens) = 70592
+;;;                  estimated, against the 131072 declared window
 ;;;
 ;;; R history: 40960 (131072-window era, deliberately OVERSHOT the 1.25 * M
 ;;; optimum to buy 16384 tokens of slack for two shim-era risks: the retired
@@ -327,13 +333,13 @@
 ;;; on koboldcpp's tokenizer), then 30720 (sized against the Qwen3.6 entry's
 ;;; M=24576 on the OVMS backend), then 20480 on 2026-12-09 when the backend
 ;;; moved to llama-server/qwen4 and M dropped to 16384.
-;;; With a 262144 window, a server that returns a precise 400 at the
-;;; ceiling, and provider-accurate usage restored, the optimum is both
-;;; correct and safe -- 256000 of 262144 used in the worst case, with
-;;; 6144 tokens of margin.  Do not "restore slack" by raising R again
-;;; without re-deriving it: R = 40960 against this window would put the
-;;; trigger at 221184 and the worst case at 245760, buying nothing but a
-;;; lower usable window, since the budget is M either way.
+;;; With the 131072 window, a server pool pinned at 262144 and
+;;; provider-accurate usage, the optimum is correct and safe -- 126976 of
+;;; 131072 used in the worst case, with 4096 tokens of margin.  Do not
+;;; "restore slack" by raising R again without re-deriving it: R = 32768
+;;; against this window would put the trigger at 98304 and the worst case
+;;; at 114688, buying nothing but a lower usable window, since the budget
+;;; is M either way.
 ;;;
 ;;; koboldcpp's override (reserveTokens 49152) is unchanged and is sized by
 ;;; the other half of the rule: it sets that model's summarisation output

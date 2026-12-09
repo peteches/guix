@@ -896,10 +896,49 @@
                 (model-path "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf")
                 (host "0.0.0.0")
                 (port 8093)
+                ;; ── context and parallel sizing (2026-12-09) ────────────────
+                ;; Both were previously unset, so llama.cpp auto-fit the
+                ;; context to whatever VRAM was free AT THAT START: the
+                ;; unified KV pool (kv_unified, 4 slots) has been measured
+                ;; anywhere between 131072 and 262144 tokens across starts,
+                ;; and on 2026-12-09 three concurrent clients (an aiBots pi
+                ;; session plus its rag/discord subagents) summed past the
+                ;; day's 133888-token pool and failed together with
+                ;; "Context size has been exceeded" while pi believed it had
+                ;; 169216 to work with (configs/pi/defaults/models.json).
+                ;;
+                ;; Pinned at 262144 with q8_0 K/V caches.  This model is
+                ;; hybrid-attention (41 layers, full_attention_interval 4 =>
+                ;; ~10 full-attention layers, GQA 2 KV heads), so its KV is
+                ;; cheap -- ~20 KiB/token at f16, ~10 KiB at q8_0.  262144
+                ;; tokens of q8_0 KV is ~2.6 GiB: the same footprint as the
+                ;; old f16/133888 pool auto-fit used to allocate, i.e. double
+                ;; the shared pool for no extra VRAM.  q8_0 is near-lossless
+                ;; against Q4_K_M weight noise (the model's own quantisation
+                ;; floor is far coarser).  Stop at q8 -- do not go to q4 --
+                ;; because head_count_kv is only 2, so each KV element
+                ;; carries more information than in a many-head model.
+                ;;
+                ;; parallel stays 4 (llama-server's default, pinned here so
+                ;; it cannot drift): the shared pool is sized for four
+                ;; concurrent clients -- pi sessions on every repo plus
+                ;; their subagents, SillyTavern and the bots all share it.
+                ;;
+                ;; RISK NOTE: an explicit --ctx-size removes the auto-fit
+                ;; fallback -- if VRAM is contested at start the service
+                ;; crash-loops instead of degrading to a smaller context.
+                ;; The footprint here equals what auto-fit has previously
+                ;; fitted at f16/133888 on this card, so the margin is
+                ;; unchanged; the two OVMS instances (embed, rerank) sharing
+                ;; the B70 are resident and unchanged.
+                (ctx-size 262144)
+                (parallel 4)
                 ;; llama.cpp otherwise reports the full GGUF path as the model
                 ;; id in /v1/models; this alias is what configs/pi/defaults/
                 ;; models.json and settings.json's defaultModel pin.
                 (extra-args (list "--alias" "qwen4-35B-A3B-uncensored"
+                                  "--cache-type-k" "q8_0"
+                                  "--cache-type-v" "q8_0"
                                   "--mmproj"
                                   "/media/models/gguf/SC117/Qwen4-35B-A3B-abliterated-UD-Q4_K_M/mmproj-F16.gguf"))
                 (open-firewall? #t)
