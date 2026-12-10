@@ -6,6 +6,7 @@
   #:use-module (guix git-download)
   #:use-module (guix build-system copy)
   #:use-module (gnu packages node)
+  #:use-module (gnu packages pdf)
   #:use-module (gnu packages video)
   #:use-module (peteches packages pi-coding-agent))
 
@@ -91,7 +92,7 @@
 ;; hybrid RAG retrieval, durable memory, empty-index startup warning, corrected config notes),
 ;; src/lib/discord.mjs, the repaired rag-worker/storage pair, scripts/rag-ingest.mjs and
 ;; docs/notes/rag-ingest-2026-12-09.md, on top of f80e8b3/9f161e9 and 39e8296.
-(define-public ai-bots-commit "4fed9c53a1a74ddf024b4e6c1221bbcc4dfa417e")
+(define-public ai-bots-commit "1d61179a4bffaa77ac3cae79c6f38b82d18304a0")
 
 (define-public ai-bots
   (package
@@ -100,7 +101,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.10")
+    (version "0.5.11")
     (source
      (origin
        (method git-fetch)
@@ -210,13 +211,20 @@
        ;; Same ritual at 4fed9c5 (corpus rebuilt from the PDFs with PyMuPDF): poisoned …lkk5 →
        ;; …lkk6, the build answered actual hash
        ;; 1j68xxbs7mw033xqrckr549jqdgn7laadzzdsbl94y9xbcw4s7rr, pasted back verbatim below.
-       (sha256 (base32 "1j68xxbs7mw033xqrckr549jqdgn7laadzzdsbl94y9xbcw4s7rr"))))
+       ;; Same ritual at 1d61179 (extract-pdfs.py self-locates pymupdf; python-pymupdf is now a
+       ;; propagated-input — it lives in (gnu packages pdf), NOT python-xyz or engineering):
+       ;; poisoned …s7rr → …s7rs, the build answered actual hash
+       ;; 1q1r7qb3nyqmn1qzhji4qigpr360h6azyiiqphv16349fia70mk6, pasted back verbatim below.
+       (sha256 (base32 "1q1r7qb3nyqmn1qzhji4qigpr360h6azyiiqphv16349fia70mk6"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
     ;; they are what the installed node_modules farm points at, and naming them here keeps
     ;; `guix install ai-bots` from looking like it installs a bot that cannot import its own engine.
-    (propagated-inputs (list node ffmpeg
+    ;; python-pymupdf propagates for scripts/extract-pdfs.py, the operator-facing PDF → text
+    ;; extractor that rebuilds the rules-lawyer library (2026-12-10: the corpus is now extracted
+    ;; with it; the script locates the profile's site-packages itself, so no PYTHONPATH ritual).
+    (propagated-inputs (list node ffmpeg python-pymupdf
                   node-earendil-works-pi-durable-1.6.0
                   node-earendil-works-chord-1.6.0
                   node-earendil-works-pi-ai-1.6.0
