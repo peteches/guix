@@ -1,5 +1,20 @@
 ;; comfyui.scm — ComfyUI on a Proxmox QEMU/KVM VM with RTX 4090 GPU passthrough.
 ;;
+;; Deploying to this VM (measured 2026-12-10, generation 180):
+;;   The box keeps a *plain copy* of this channel at ~/area_51/guix (no
+;;   .git), so scheme changes arrive by tar-over-ssh from a machine that
+;;   has the checkout; there is no git or node outside a guix container
+;;   there at all.  ~/.config/guix/channels.scm on the box must be the
+;;   *plain list* form (the repo's channels.scm is a define-module file,
+;;   which `guix pull` cannot read: "define-module: unbound variable");
+;;   its pins carry no introductions, so pull and reconfigure both want
+;;   --disable-authentication / --allow-downgrades, and channel checkout
+;;   needs a git binary spliced into PATH.  Reconfigure runs as
+;;   `sudo env HOME=/home/peteches guix system reconfigure -L .'
+;;   (activation writes /var/guix/profiles; root has no channels file of
+;;   its own).  After a service-record change, `sudo herd restart
+;;   comfyui` — shepherd otherwise sits on the old process.
+;;
 ;; Successor to nug's desktop-hosted comfyui-service-type — nug itself is
 ;; being reinstalled as the Proxmox host (proxmox3) this VM runs on, so its
 ;; GPU-bound services had to move into VMs. This VM runs a single GPU
