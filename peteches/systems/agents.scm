@@ -1,21 +1,22 @@
-;; agents.scm — "agents" VM: hosts rules-lawyer (Discord bot) and sillytavern
-;; (LLM roleplay frontend).  rules-lawyer's LLM backend is the llama-server
-;; instance on the comfyui box (Intel Arc B70, Qwen4-35B-A3B-abliterated
-;; Q4_K_M via llama.cpp/Vulkan, proxied via caddy as llm.ts.peteches.co.uk);
-;; sillytavern picks its own backend in its web UI (see below).  The backend
-;; used to be the strata MoE engine (strata.ts.peteches.co.uk), retired from
-;; comfyui 2026-11-27 — see the rules-lawyer service comment below for the
-;; full history.
+;; agents.scm — "agents" VM: hosts the ai-bots fleet (tiffany, ruleslawyer) and
+;; sillytavern (LLM roleplay frontend).  Both bots' LLM backend is the
+;; llama-server instance on the comfyui box (Intel Arc B70, Qwen4-35B-A3B-
+;; abliterated Q4_K_M via llama.cpp/Vulkan, proxied via caddy as
+;; llm.ts.peteches.co.uk); sillytavern picks its own backend in its web UI
+;; (see below).  The backend used to be the strata MoE engine
+;; (strata.ts.peteches.co.uk), retired from comfyui 2026-11-27.
 ;;
-;; NOTE: rules-lawyer service requires (gnu packages admin) shadow import —
-;; fixed in 3806683, and the service's start gexp was rewritten in the
-;; launch fix (see (peteches services rules-lawyer) commentary — the bot was
-;; not running at all before that).  The SOPS secrets here are the real
-;; encrypted files (age key + .sops.yaml rule for agents landed in 75b6ce9).
+;; 2026-12-10: the OLD standalone rules-lawyer service (peteches services
+;; rules-lawyer, a discord.js bot over grep/read_file) was stopped and its
+;; stanza removed at Pete's word.  Its replacement is the ruleslawyer ai-bot
+;; below — same Discord application and token, pi-durable memory, and RAG
+;; retrieval over the extracted rulebook library.  (peteches services
+;; rules-lawyer) and (peteches packages rules-lawyer) stay in the tree as
+;; history; nothing on this system references them any more.
 ;;
 ;; Services:
-;;   rules-lawyer — Discord bot, uses llm.ts.peteches.co.uk (llama-server on
-;;                  comfyui) as its LLM
+;;   ruleslawyer  — Discord rules lawyer (ai-bots fleet), uses
+;;                  llm.ts.peteches.co.uk (llama-server on comfyui) as its LLM
 ;;   sillytavern  — LLM roleplay web frontend on :8001, basic-auth protected
 ;;   tailscale    — MagicDNS mesh connectivity
 ;;   guix-home    — ONE home environment, `peteches', from
@@ -105,7 +106,6 @@
   #:use-module (peteches services firewall)
   #:use-module (peteches services herdr)
   #:use-module (peteches services restic)
-  #:use-module (peteches services rules-lawyer)
   #:use-module (peteches services sillytavern)
   #:use-module (peteches services tailscale)
   #:use-module (sops secrets)
@@ -137,16 +137,11 @@
      (restic-vm-backup-configuration
       (vm-name "agents")
       (synology-host "nas.peteches.co.uk")
-      (backup-paths '("/var/lib/rules-lawyer" "/var/lib/ruleslawyer-ai" "/var/lib/sillytavern" "/var/lib/tiffany"))
+      (backup-paths '("/var/lib/ruleslawyer-ai" "/var/lib/sillytavern" "/var/lib/tiffany"))
       (password-file "/run/secrets/restic-password")
       (ssh-key-file "/run/secrets/restic-ssh-key"))
      #:sops-secrets
      (list
-      (sops-secret
-       (key '("discord-token"))
-       (file (local-file "../../secrets/hosts/agents/rules-lawyer.yaml"))
-       (path "/run/secrets/rules-lawyer-discord-token")
-       (permissions #o400))
       ;; SillyTavern compares this string verbatim, so whatever SOPS decrypts
       ;; to IS the login password -- quote characters included.  Rotated on
       ;; 2026-11-12 because the old value began with a literal '"', which made
@@ -202,14 +197,14 @@
        (group "users")
        (permissions #o400)
        (path "/run/secrets/tiffany-telegram-token"))
-      ;; The rules-lawyer AI-BOT's Discord token, 2026-12-09.  Same sops file as the
-      ;; rules-lawyer-discord-token entry above, different KEY and path on purpose: the service
-      ;; requires unique keys, and the OLD rules-lawyer service reads its copy as the
-      ;; `rules-lawyer' account while this bot runs as peteches (the ai-bots service's account
-      ;; story), and a 400 file its uid cannot read might as well not exist.  The second key was
-      ;; added to the yaml by re-encrypting in place with the box's age key (/etc/age/keys.txt,
-      ;; root) via SOPS_EDITOR — same value under `discord-token-ai'.  Deleting this record and
-      ;; the ai-bot below together rolls the whole thing back.
+      ;; The rules-lawyer AI-BOT's Discord token, 2026-12-09.  It
+      ;; decrypts to a peteches-owned path because the ai-bot service runs the bot as peteches
+      ;; (the old standalone rules-lawyer service, which read a root-owned copy as the
+      ;; `rules-lawyer' account, was retired 2026-12-10).  The yaml carries two keys with the
+      ;; same value: the second was added by re-encrypting in place with the box's age key
+      ;; (/etc/age/keys.txt, root) via SOPS_EDITOR — same value under `discord-token-ai', which
+      ;; is what this record reads.  Deleting this record and the ai-bot below together rolls
+      ;; the whole thing back.
       (sops-secret
        (key '("discord-token-ai"))
        (file (local-file "../../secrets/hosts/agents/rules-lawyer.yaml"))
@@ -284,17 +279,16 @@
                                                    ;; Roll back by deleting this line: the legacy loop is still there and
                                                    ;; still the safer of the two until Phase 2 finishes.
                                                    "TIFFANY_BACKEND=durable")))
-                                   ;; rules-lawyer — the Discord bot rewritten as an ai-bot
+                                   ;; ruleslawyer — the Discord bot rewritten as an ai-bot
                                    ;; 2026-12-09 (bots/RulesLawyer in the pinned commit): same
                                    ;; llama-server backend, pi-durable memory, the RAG library
-                                   ;; for retrieval, and a dependency-free Discord client.
-                                   ;; It runs ALONGSIDE the old rules-lawyer-service-type below
-                                   ;; until Pete says to cut over: both hold the same bot token
-                                   ;; (Discord tolerates two gateway sessions), so a mention gets
-                                   ;; two answers until the old service is stopped.  Its state is
-                                   ;; /var/lib/ruleslawyer-ai — NOT the old service's
-                                   ;; /var/lib/rules-lawyer, whose files belong to the
-                                   ;; `rules-lawyer' account and this process cannot write.
+                                   ;; for retrieval, and a dependency-free Discord client.  It
+                                   ;; replaced the old standalone rules-lawyer service the same
+                                   ;; week (stopped and removed 2026-12-10); during the short
+                                   ;; parallel run both held the same bot token and a mention
+                                   ;; got two answers.  Its state is /var/lib/ruleslawyer-ai;
+                                   ;; the old service's /var/lib/rules-lawyer is left on disk
+                                   ;; unbacked-up and can be deleted by hand.
                                    ;; name must be the directory name lowercased with NO hyphen:
                                    ;; the package derives bin/<id> from bots/<Dir> (string-downcase
                                    ;; of the directory), and the service execs bin/<ai-bot-name>.
@@ -316,30 +310,6 @@
                                            (group "users")
                                            (manage-account? #f)
                                            (home "/home/peteches"))))))
-      ;; rules-lawyer — Discord bot.  LLM backend is the llama-server
-      ;; instance on the comfyui box (Intel Arc B70, Qwen4-35B-A3B-abliterated
-      ;; Q4_K_M via llama.cpp/Vulkan, proxied via caddy as
-      ;; llm.ts.peteches.co.uk -> comfyui:8093), the same endpoint pi uses.
-      ;; Successor to three earlier backends: koboldcpp, which holds the
-      ;; RTX 4090 and is auto-start? #f, so answers depended on someone
-      ;; remembering to `herd start koboldcpp`; strata, which auto-started
-      ;; but was RETIRED from comfyui entirely -- its strata.ts.peteches.co.uk
-      ;; route was renamed to llm.ts long before that; and ovms-qwen36
-      ;; (Qwen3.6-35B-A3B INT4), removed from comfyui on 2026-12-09 in
-      ;; favour of llama-server.  Neither llama-server nor its predecessors
-      ;; runs with an API key, so no llm-api-key-file is configured; the
-      ;; llama-server service accepts :8093 from any source (default policy
-      ;; drop otherwise), which is how this bot reaches it.
-      ;; llm-model MUST equal the llama-server instance's `--alias' exactly
-      ;; -- that is what /v1/models returns and what clients pin.  The
-      ;; '(ice-9 textual-ports) get-string-all' / quoted-splice / deferred
-      ;; constructor gotchas that kept this service from ever starting live
-      ;; in (peteches services rules-lawyer)'s commentary.
-      (service rules-lawyer-service-type
-               (rules-lawyer-configuration
-                (llm-base-url "http://llm.ts.peteches.co.uk/v1")
-                (llm-model "qwen4-35B-A3B-uncensored")
-                (discord-token-file "/run/secrets/rules-lawyer-discord-token")))
       ;; sillytavern — LLM roleplay web frontend on :8001, basic-auth
       ;; protected. LLM backend (koboldcpp) is configured through the
       ;; SillyTavern web UI after first start, not via service config.
@@ -373,7 +343,6 @@
                 (hostname "agents.peteches.co.uk")
                 (log-files (list (cons "/var/log/messages" "syslog")
                                  (cons "/var/log/prometheus-node-exporter.log" "node-exporter")
-                                 (cons "/var/log/rules-lawyer.log" "rules-lawyer")
                                  (cons "/var/log/herdr-server.log" "herdr")
                                  (cons "/var/log/tiffany.log" "ai-bots")
                                  (cons "/var/log/alloy.log" "alloy")
