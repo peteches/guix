@@ -91,7 +91,7 @@
 ;; hybrid RAG retrieval, durable memory, empty-index startup warning, corrected config notes),
 ;; src/lib/discord.mjs, the repaired rag-worker/storage pair, scripts/rag-ingest.mjs and
 ;; docs/notes/rag-ingest-2026-12-09.md, on top of f80e8b3/9f161e9 and 39e8296.
-(define-public ai-bots-commit "65bab21c1e119aa462cda90335a1e12f0e8abd6e")
+(define-public ai-bots-commit "4fed9c53a1a74ddf024b4e6c1221bbcc4dfa417e")
 
 (define-public ai-bots
   (package
@@ -100,7 +100,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.9")
+    (version "0.5.10")
     (source
      (origin
        (method git-fetch)
@@ -207,7 +207,10 @@
        ;; Same ritual at 65bab21 (cleaned 40k corpus, bench 4/8 → 8/8): poisoned …qpxk → …qpxl,
        ;; the build answered actual hash 0zcbhy3s2yq4x6mnbbz521g1cbd0xk3h199kx7z1hg8jqgs6lkk5,
        ;; pasted back verbatim below.
-       (sha256 (base32 "0zcbhy3s2yq4x6mnbbz521g1cbd0xk3h199kx7z1hg8jqgs6lkk5"))))
+       ;; Same ritual at 4fed9c5 (corpus rebuilt from the PDFs with PyMuPDF): poisoned …lkk5 →
+       ;; …lkk6, the build answered actual hash
+       ;; 1j68xxbs7mw033xqrckr549jqdgn7laadzzdsbl94y9xbcw4s7rr, pasted back verbatim below.
+       (sha256 (base32 "1j68xxbs7mw033xqrckr549jqdgn7laadzzdsbl94y9xbcw4s7rr"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
