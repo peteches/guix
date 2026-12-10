@@ -100,7 +100,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.0")
+    (version "0.5.1")
     (source
      (origin
        (method git-fetch)
@@ -179,6 +179,9 @@
        ;;   expected hash: 02rnz5jw9lpiaaqrnas9xik53r5647529c6fq978inyvarxkjjy8
        ;;   actual hash:   1x4pxps05zryb5x1y10fi1hb2v7hp31s1qrg13bjj6xwda58szbc
        ;; pasted back verbatim below.
+       ;; Note: the poison at 0.5.1 (…szbc → …szbd) came back with the SAME digest — the hash
+       ;; covers the fetched checkout, so a version bump or an install-plan change that leaves the
+       ;; commit alone does NOT move it.  Only commit bumps need the ritual.
        (sha256 (base32 "1x4pxps05zryb5x1y10fi1hb2v7hp31s1qrg13bjj6xwda58szbc"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
@@ -201,6 +204,12 @@
       #~'(("src/" "share/aibots/src/")
           ("bots/" "share/aibots/bots/")
           ("docs/" "share/aibots/docs/")
+          ;; scripts/ ships too: the deployed rules-lawyer's data dir starts with an empty RAG
+          ;; index and the bot's startup warning tells the operator to run scripts/rag-ingest.mjs
+          ;; against it — a message pointing at a path the package does not contain is a bug
+          ;; (measured 2026-12-10: the first deploy told operators to run a script that was not
+          ;; installed, and the ingest had to be run from the git checkout instead).
+          ("scripts/" "share/aibots/scripts/")
           ("package.json" "share/aibots/")
           ("README.md" "share/aibots/")
           ("AGENTS.md" "share/aibots/"))

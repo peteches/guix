@@ -295,8 +295,13 @@
                                    ;; /var/lib/ruleslawyer-ai — NOT the old service's
                                    ;; /var/lib/rules-lawyer, whose files belong to the
                                    ;; `rules-lawyer' account and this process cannot write.
+                                   ;; name must be the directory name lowercased with NO hyphen:
+                                   ;; the package derives bin/<id> from bots/<Dir> (string-downcase
+                                   ;; of the directory), and the service execs bin/<ai-bot-name>.
+                                   ;; "rules-lawyer" execed bin/rules-lawyer and died with ENOENT on
+                                   ;; 2026-12-10 until this was pinned to "ruleslawyer".
                                    (ai-bot (inherit %tiffany-bot)
-                                           (name "rules-lawyer")
+                                           (name "ruleslawyer")
                                            (dir "RulesLawyer")
                                            (documentation
                                             "RulesLawyer - Peteches' Discord rules lawyer: answers Warhammer 40,000 rules questions from the extracted rulebook library (hybrid semantic + full-text search, grep, read_file), citing the file and rule text it used.")
