@@ -350,6 +350,14 @@
 		    ;; setuptools/distutils' build_ext honors CC/CXX directly.
 		    #~(string-append "CC=" #$(file-append gcc-toolchain-14 "/bin/gcc"))
 		    #~(string-append "CXX=" #$(file-append gcc-toolchain-14 "/bin/g++"))
+		    ;; The SageAttention source build (install-sage-attention?
+		    ;; below) runs inside this same container, which exposes the
+		    ;; /dev/nvidia* nodes but no libcuda, so torch's
+		    ;; cpp_extension cannot detect the GPU and dies with "No
+		    ;; target compute capabilities". Name the arch directly:
+		    ;; the RTX 4090 is Ada, SM 8.9. Build-time only; harmless
+		    ;; at runtime.
+		    #~"TORCH_CUDA_ARCH_LIST=8.9"
 		    ;; CC/CXX alone still isn't enough: cc1plus then searches the
 		    ;; container's general include path, which (thanks to the
 		    ;; SAME package-names/bare-name issue as c-compiler-package
@@ -545,14 +553,22 @@
 	     ;; finer control and is what video-model wrappers actually expect;
 	     ;; see peteches/services/comfyui.scm's install-sage-attention?
 	     ;; field comment.
-	     ;; SageAttention install has been failing since first boot:
-	     ;; SageAttention v2.2.0 cannot compile with this VM's
-	     ;; GCC 14.3.0 — the C++ template deduction from
-	     ;; c10::List<c10::SymInt>::iterator to std::error_condition
-	     ;; fails, and the per-workflow KJNodes patch is the active
-	     ;; path anyway. Set #f to skip until the upstream build
-	     ;; toolchain compat is fixed.
-	     (install-sage-attention? #f)
+	     ;; SageAttention v2.2.0 builds here as of 2026-12-10 (measured on
+	     ;; this box, torch 2.15.0+cu132). The two real blockers were
+	     ;; upstream setup.py hardcoding -std=c++17 against torch's
+	     ;; C++20-requiring headers, and container contents (binutils'
+	     ;; `as', linux headers) — the service's sync gexp now patches
+	     ;; setup.py to c++20 and the container list gained binutils.
+	     ;; The old "GCC 14.3.0 cannot compile it" story was a
+	     ;; header-mixing cascade (gcc-14 binaries against gcc-16
+	     ;; libstdc++ headers, because `guix shell gcc-toolchain' by
+	     ;; bare name installs 16.x); with CPLUS_INCLUDE_PATH pinned to
+	     ;; gcc-toolchain-14 above, the same toolchain compiles it. The
+	     ;; per-workflow KJNodes patch remains the active path for
+	     ;; actual use; this only puts the module in the venv so a
+	     ;; global --use-sage-attention, or a plain import, stops
+	     ;; failing.
+	     (install-sage-attention? #t)
 	     (custom-nodes
 	      (list
 	       ;; KJNodes — includes the "Patch Sage Attention" node used to

@@ -274,6 +274,19 @@
   ;; not nvcc. Also verify that toolkit's version against SageAttention's
   ;; per-architecture CUDA floor (>=12.4 for FP8 on Ada, >=12.3 on Hopper,
   ;; >=12.0 on Ampere, >=12.8 for Blackwell/SageAttention2++).
+  ;;
+  ;; Two more things this install needs, both measured 2026-12-10 on the
+  ;; comfyui box (torch 2.15.0+cu132) and both handled elsewhere, noted
+  ;; here so nobody re-debugges them from scratch:
+  ;;  * upstream setup.py hardcodes -std=c++17 while torch's headers
+  ;;    #error out demanding C++20, so the sync gexp clones the tag into
+  ;;    <cache-dir>/sageattention-src and rewrites the flag to c++20
+  ;;    before building; upstream still ships c++17 on main.
+  ;;  * the build container sees the /dev/nvidia* nodes but no libcuda,
+  ;;    so torch's cpp_extension cannot detect the target arch and fails
+  ;;    with "No target compute capabilities" — set TORCH_CUDA_ARCH_LIST
+  ;;    in extra-environment-variables (systems/comfyui.scm does; 8.9 is
+  ;;    the RTX 4090).
   (install-sage-attention? comfyui-configuration-install-sage-attention?
                            (default #f))
   ;; Git tag pin for the install above. PyPI's `sageattention' package tops
@@ -546,6 +559,23 @@
                                            (@ (gnu packages bash) bash)
                                            (@ (gnu packages version-control) git)
                                            c-compiler-pkg
+                                           ;; nvcc's host pass and every C++
+                                           ;; glue compile spawn `as' from
+                                           ;; PATH; a gcc-toolchain profile
+                                           ;; carries the drivers but not
+                                           ;; binutils' own binaries, so
+                                           ;; without this a source build
+                                           ;; dies with "cannot execute 'as':
+                                           ;; posix_spawnp: No such file or
+                                           ;; directory" (measured 2026-12-10
+                                           ;; on the comfyui box, torch
+                                           ;; 2.15.0+cu132).
+                                           ;; (gnu packages base), not a
+                                           ;; (gnu packages binutils) module —
+                                           ;; this Guix (1.5.0) defines binutils
+                                           ;; in base.scm and ships no
+                                           ;; binutils.scm at all.
+                                           (@ (gnu packages base) binutils)
                                            (@ (gnu packages linux) linux-libre-headers)
                                            ;; Without this, SSL_CERT_FILE
                                            ;; (see comfyui-environment) points at
@@ -752,7 +782,8 @@
          (enable-manager? (comfyui-configuration-enable-manager? config))
          (install-sage-attention? (comfyui-configuration-install-sage-attention? config))
          (sage-attention-version (comfyui-configuration-sage-attention-version config))
-         (custom-nodes (comfyui-configuration-custom-nodes config)))
+         (custom-nodes (comfyui-configuration-custom-nodes config))
+         (cache-dir (comfyui-resolved-cache-dir config)))
   #~(begin
       ;; Drop --frozen when no lockfile exists yet
       ;; (e.g. after a fresh clone of a repo that
@@ -821,26 +852,61 @@
                             mgr-req))))
              '())
       ;; SageAttention has no universal prebuilt wheel and PyPI's release
-      ;; never went past 1.0.6, so this installs straight from a git tag
-      ;; (see sage-attention-version's field comment) and compiles a CUDA
+      ;; never went past 1.0.6, so this installs from a git tag (see
+      ;; sage-attention-version's field comment) and compiles a CUDA
       ;; extension via nvcc — see the install-sage-attention? field comment
       ;; for what the container needs for that to succeed.
+      ;;
+      ;; The checkout is patched before building (measured 2026-12-10 on the
+      ;; comfyui box, torch 2.15.0+cu132): setup.py hardcodes -std=c++17 in
+      ;; CXX_FLAGS and in the nvcc host flags, and torch's own headers
+      ;; #error out demanding C++20 ("C++20 or later compatible compiler is
+      ;; required to use PyTorch"), so every extension dies at its first
+      ;; torch include. Upstream still hardcodes c++17 on main as of
+      ;; 2026-12-10 — commit 863ffbd4 only fixed the sageattention3 build —
+      ;; so the rewrite happens here rather than in a fork. The build
+      ;; container also sees no libcuda (only the /dev/nvidia* nodes are
+      ;; exposed), which makes torch's cpp_extension fail with "No target
+      ;; compute capabilities"; TORCH_CUDA_ARCH_LIST comes from the service's
+      ;; extra-environment-variables (systems/comfyui.scm), preserved into
+      ;; this container.
+      ;;
       ;; --no-build-isolation matches upstream's own install instructions
       ;; (it needs the venv's already-installed torch visible at build time).
       #$@(if install-sage-attention?
-             (list #~(let ((ret (system* #$uv-command
-                                 "pip"
-                                 "install"
-                                 "--python"
-                                 #$venv-dir
-                                 "--no-build-isolation"
-                                 #$(string-append
-                                    "git+https://github.com/thu-ml/SageAttention.git@v"
-                                    sage-attention-version))))
-                       (unless (zero? ret)
-                         (error
-                          "sageattention install failed with exit code"
-                          ret))))
+             (list #~(let ((src (string-append #$cache-dir "/sageattention-src")))
+                       ;; A fresh depth-1 clone per run: the tag is the pin,
+                       ;; and re-cloning keeps the tree free of local edits
+                       ;; that a version bump must not inherit.
+                       (when (file-exists? src)
+                         (delete-file-recursively src))
+                       (let ((ret (system* #$git-command
+                                           "clone" "--depth" "1"
+                                           "--branch"
+                                           (string-append "v" #$sage-attention-version)
+                                           "https://github.com/thu-ml/SageAttention.git"
+                                           src)))
+                         (unless (zero? ret)
+                           (error "sageattention clone failed with exit code"
+                                  ret)))
+                       (let ((ret (system* (string-append #$venv-dir "/bin/python")
+                                           "-c"
+                                           "import pathlib,sys; p=pathlib.Path(sys.argv[1]); t=p.read_text(); assert t.count('-std=c++17') == 2, t.count('-std=c++17'); p.write_text(t.replace('-std=c++17', '-std=c++20'))"
+                                           (string-append src "/setup.py"))))
+                         (unless (zero? ret)
+                           (error "sageattention setup.py c++17->c++20 patch failed with exit code"
+                                  ret)))
+                       (let ((ret (system* #$uv-command
+                                           "pip"
+                                           "install"
+                                           "--python"
+                                           #$venv-dir
+                                           "--no-build-isolation"
+                                           src)))
+                         (unless (zero? ret)
+                           (error
+                            "sageattention install failed with exit code"
+                            ret)))))
              '())
       ;; Bootstrap any custom node not yet cloned, then install its
       ;; requirements.txt if it has one, then install any extra-pip-packages.
