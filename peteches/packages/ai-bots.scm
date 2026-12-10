@@ -91,7 +91,7 @@
 ;; hybrid RAG retrieval, durable memory, empty-index startup warning, corrected config notes),
 ;; src/lib/discord.mjs, the repaired rag-worker/storage pair, scripts/rag-ingest.mjs and
 ;; docs/notes/rag-ingest-2026-12-09.md, on top of f80e8b3/9f161e9 and 39e8296.
-(define-public ai-bots-commit "fbcbe490d9d0bd462cf0f0f8c0f27ccedfd0a4d4")
+(define-public ai-bots-commit "7a5ef990f260aa86201e0fc451c2de550893fc21")
 
 (define-public ai-bots
   (package
@@ -100,7 +100,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.2")
+    (version "0.5.3")
     (source
      (origin
        (method git-fetch)
@@ -186,7 +186,10 @@
        ;; …szbd and the build answered actual hash 050082lkamigkn95l02qx09by831xaqgp8kqprywpk4chwcym2cy,
        ;; pasted back verbatim.  (A version bump that leaves the commit alone does NOT move this
        ;; digest — the 0.5.1 poison came back unchanged; only commit bumps need the ritual.)
-       (sha256 (base32 "050082lkamigkn95l02qx09by831xaqgp8kqprywpk4chwcym2cy"))))
+       ;; Same ritual at 7a5ef99 (role-mention detection): poisoned …ym2cy → …ym2cz, the build
+       ;; answered actual hash 0m7jp2hcckx53kfs5i34ahfaaiv4kslv4pgfl2xpc4n3kinrppf0, pasted back
+       ;; verbatim below.
+       (sha256 (base32 "0m7jp2hcckx53kfs5i34ahfaaiv4kslv4pgfl2xpc4n3kinrppf0"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
