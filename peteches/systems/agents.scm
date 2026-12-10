@@ -137,7 +137,7 @@
      (restic-vm-backup-configuration
       (vm-name "agents")
       (synology-host "nas.peteches.co.uk")
-      (backup-paths '("/var/lib/rules-lawyer" "/var/lib/sillytavern" "/var/lib/tiffany"))
+      (backup-paths '("/var/lib/rules-lawyer" "/var/lib/ruleslawyer-ai" "/var/lib/sillytavern" "/var/lib/tiffany"))
       (password-file "/run/secrets/restic-password")
       (ssh-key-file "/run/secrets/restic-ssh-key"))
      #:sops-secrets
@@ -201,7 +201,22 @@
        (user "peteches")
        (group "users")
        (permissions #o400)
-       (path "/run/secrets/tiffany-telegram-token")))
+       (path "/run/secrets/tiffany-telegram-token"))
+      ;; The rules-lawyer AI-BOT's Discord token, 2026-12-09.  Same sops file as the
+      ;; rules-lawyer-discord-token entry above, different KEY and path on purpose: the service
+      ;; requires unique keys, and the OLD rules-lawyer service reads its copy as the
+      ;; `rules-lawyer' account while this bot runs as peteches (the ai-bots service's account
+      ;; story), and a 400 file its uid cannot read might as well not exist.  The second key was
+      ;; added to the yaml by re-encrypting in place with the box's age key (/etc/age/keys.txt,
+      ;; root) via SOPS_EDITOR — same value under `discord-token-ai'.  Deleting this record and
+      ;; the ai-bot below together rolls the whole thing back.
+      (sops-secret
+       (key '("discord-token-ai"))
+       (file (local-file "../../secrets/hosts/agents/rules-lawyer.yaml"))
+       (user "peteches")
+       (group "users")
+       (permissions #o400)
+       (path "/run/secrets/ruleslawyer-ai-discord-token")))
      #:extra-services
      (list
       ;; One home environment for this box's agent account -- see
@@ -268,7 +283,34 @@
                                                    ;; second owner of that file (durable has no cross-process write lock).
                                                    ;; Roll back by deleting this line: the legacy loop is still there and
                                                    ;; still the safer of the two until Phase 2 finishes.
-                                                   "TIFFANY_BACKEND=durable")))))))
+                                                   "TIFFANY_BACKEND=durable")))
+                                   ;; rules-lawyer — the Discord bot rewritten as an ai-bot
+                                   ;; 2026-12-09 (bots/RulesLawyer in the pinned commit): same
+                                   ;; llama-server backend, pi-durable memory, the RAG library
+                                   ;; for retrieval, and a dependency-free Discord client.
+                                   ;; It runs ALONGSIDE the old rules-lawyer-service-type below
+                                   ;; until Pete says to cut over: both hold the same bot token
+                                   ;; (Discord tolerates two gateway sessions), so a mention gets
+                                   ;; two answers until the old service is stopped.  Its state is
+                                   ;; /var/lib/ruleslawyer-ai — NOT the old service's
+                                   ;; /var/lib/rules-lawyer, whose files belong to the
+                                   ;; `rules-lawyer' account and this process cannot write.
+                                   (ai-bot (inherit %tiffany-bot)
+                                           (name "rules-lawyer")
+                                           (dir "RulesLawyer")
+                                           (documentation
+                                            "RulesLawyer - Peteches' Discord rules lawyer: answers Warhammer 40,000 rules questions from the extracted rulebook library (hybrid semantic + full-text search, grep, read_file), citing the file and rule text it used.")
+                                           (secrets '("DISCORD_TOKEN=/run/secrets/ruleslawyer-ai-discord-token"))
+                                           (environment '("LLM_URL=https://llm.ts.peteches.co.uk/v1"
+                                                          "LLM_MODEL=qwen4-35B-A3B-uncensored"
+                                                          "LLM_KEY=local"
+                                                          "RULESLAWYER_DATA_DIR=/var/lib/ruleslawyer-ai"))
+                                           (data-dir "/var/lib/ruleslawyer-ai")
+                                           (log-file "/var/log/ruleslawyer-ai.log")
+                                           (user "peteches")
+                                           (group "users")
+                                           (manage-account? #f)
+                                           (home "/home/peteches"))))))
       ;; rules-lawyer — Discord bot.  LLM backend is the llama-server
       ;; instance on the comfyui box (Intel Arc B70, Qwen4-35B-A3B-abliterated
       ;; Q4_K_M via llama.cpp/Vulkan, proxied via caddy as

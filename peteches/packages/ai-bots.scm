@@ -87,7 +87,11 @@
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
 ;; Pinned commit 39e8296: silent-by-default pictures + caption is her choice (39e8296), on top of
 ;; f18fba9 (smaller generations, Telegram-safe sends), edbc0b0, a19590d, 990543c.
-(define-public ai-bots-commit "39e82962eeb5fbcd718cfc716a5d7143d5f72a07")
+;; Pinned commit 9f161e9: the rules-lawyer bot as an ai-bot — bots/RulesLawyer (Discord transport,
+;; hybrid RAG retrieval, durable memory, empty-index startup warning), src/lib/discord.mjs, the
+;; repaired rag-worker/storage pair, scripts/rag-ingest.mjs and docs/notes/rag-ingest-2026-12-09.md,
+;; on top of f80e8b3 and 39e8296.
+(define-public ai-bots-commit "9f161e9b110b72e8349b28bee9f69a30aa987357")
 
 (define-public ai-bots
   (package
@@ -96,7 +100,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.4.0")
+    (version "0.5.0")
     (source
      (origin
        (method git-fetch)
@@ -160,7 +164,17 @@
       ;;   expected hash: 1f782raw0p23fwayakvrywrwnx2jnay8l0860yznd5qchlnjl30n
       ;;   actual hash:   00qjv3fms7yppb467z0zcmmx8lhii7s70dw95klx31gppcxxlhvr
       ;; pasted back verbatim below.
-       (sha256 (base32 "00qjv3fms7yppb467z0zcmmx8lhii7s70dw95klx31gppcxxlhvr"))))
+       ;; Same ritual at f80e8b3 (rules-lawyer ai-bot, version bump 0.4.0 → 0.5.0): poisoned …lhvr → …lhvs,
+       ;; and `guix build -L . -m /tmp/manifest-ai-bots.scm' answered
+       ;;   expected hash: 00qjv3fms7yppb467z0zcmmx8lhii7s70dw95klx31gppcxxlhvs
+       ;;   actual hash:   15x3g8by3kqazrb1wb5wc3bavsdkxg61z3fnswfgl8nr3yccfvfx
+       ;; pasted back verbatim below.
+       ;; Same ritual at 9f161e9 (empty-index startup warning): poisoned …ccfvfx → …ccfvfy, and
+       ;; `guix build -L . -m /tmp/manifest-ai-bots.scm' answered
+       ;;   expected hash: 15x3g8by3kqazrb1wb5wc3bavsdkxg61z3fnswfgl8nr3yccfvfy
+       ;;   actual hash:   02rnz5jw9lpiaaqrnas9xik53r5647529c6fq978inyvarxkjjy7
+       ;; pasted back verbatim below.  This digest legitimately begins with the digit '0'.
+       (sha256 (base32 "02rnz5jw9lpiaaqrnas9xik53r5647529c6fq978inyvarxkjjy7"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
