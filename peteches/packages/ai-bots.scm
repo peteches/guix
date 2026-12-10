@@ -91,7 +91,7 @@
 ;; hybrid RAG retrieval, durable memory, empty-index startup warning, corrected config notes),
 ;; src/lib/discord.mjs, the repaired rag-worker/storage pair, scripts/rag-ingest.mjs and
 ;; docs/notes/rag-ingest-2026-12-09.md, on top of f80e8b3/9f161e9 and 39e8296.
-(define-public ai-bots-commit "7a5ef990f260aa86201e0fc451c2de550893fc21")
+(define-public ai-bots-commit "1028bee263a9b2740a2e0956c2b40a3151b2fa58")
 
 (define-public ai-bots
   (package
@@ -100,7 +100,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.3")
+    (version "0.5.4")
     (source
      (origin
        (method git-fetch)
@@ -189,7 +189,10 @@
        ;; Same ritual at 7a5ef99 (role-mention detection): poisoned …ym2cy → …ym2cz, the build
        ;; answered actual hash 0m7jp2hcckx53kfs5i34ahfaaiv4kslv4pgfl2xpc4n3kinrppf0, pasted back
        ;; verbatim below.
-       (sha256 (base32 "0m7jp2hcckx53kfs5i34ahfaaiv4kslv4pgfl2xpc4n3kinrppf0"))))
+       ;; Same ritual at 1028bee (members/{userId} role-lookup fix): poisoned …ppf0 → …ppf1,
+       ;; the build answered actual hash 0f60c0kkisx052si2z6sknw1z8z7m0n9zlkgiachxkb903wvgh1q,
+       ;; pasted back verbatim below.
+       (sha256 (base32 "0f60c0kkisx052si2z6sknw1z8z7m0n9zlkgiachxkb903wvgh1q"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
