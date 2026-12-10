@@ -87,11 +87,11 @@
 ;; below: commit and hash move as one, and a fresh commit on a stale hash silently reuses the old checkout.
 ;; Pinned commit 39e8296: silent-by-default pictures + caption is her choice (39e8296), on top of
 ;; f18fba9 (smaller generations, Telegram-safe sends), edbc0b0, a19590d, 990543c.
-;; Pinned commit 9f161e9: the rules-lawyer bot as an ai-bot — bots/RulesLawyer (Discord transport,
-;; hybrid RAG retrieval, durable memory, empty-index startup warning), src/lib/discord.mjs, the
-;; repaired rag-worker/storage pair, scripts/rag-ingest.mjs and docs/notes/rag-ingest-2026-12-09.md,
-;; on top of f80e8b3 and 39e8296.
-(define-public ai-bots-commit "9f161e9b110b72e8349b28bee9f69a30aa987357")
+;; Pinned commit 86f9678: the rules-lawyer bot as an ai-bot — bots/RulesLawyer (Discord transport,
+;; hybrid RAG retrieval, durable memory, empty-index startup warning, corrected config notes),
+;; src/lib/discord.mjs, the repaired rag-worker/storage pair, scripts/rag-ingest.mjs and
+;; docs/notes/rag-ingest-2026-12-09.md, on top of f80e8b3/9f161e9 and 39e8296.
+(define-public ai-bots-commit "86f96783eba4323874860a84d1230efc055f9705")
 
 (define-public ai-bots
   (package
@@ -174,7 +174,12 @@
        ;;   expected hash: 15x3g8by3kqazrb1wb5wc3bavsdkxg61z3fnswfgl8nr3yccfvfy
        ;;   actual hash:   02rnz5jw9lpiaaqrnas9xik53r5647529c6fq978inyvarxkjjy7
        ;; pasted back verbatim below.  This digest legitimately begins with the digit '0'.
-       (sha256 (base32 "02rnz5jw9lpiaaqrnas9xik53r5647529c6fq978inyvarxkjjy7"))))
+       ;; Same ritual at 86f9678 (config notes + sops fallback path): poisoned …kjjy7 → …kjjy8, and
+       ;; `guix build -L . -m /tmp/manifest-ai-bots.scm' answered
+       ;;   expected hash: 02rnz5jw9lpiaaqrnas9xik53r5647529c6fq978inyvarxkjjy8
+       ;;   actual hash:   1x4pxps05zryb5x1y10fi1hb2v7hp31s1qrg13bjj6xwda58szbc
+       ;; pasted back verbatim below.
+       (sha256 (base32 "1x4pxps05zryb5x1y10fi1hb2v7hp31s1qrg13bjj6xwda58szbc"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
