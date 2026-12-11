@@ -101,7 +101,12 @@
 ;; waitTimeoutMs cap (600 s), because a real answer committed 39 s after the old 300 s cap
 ;; reported timed_out (measured 2026-12-11, docs/notes/slow-turn-notice-2026-12-11.md). The wait
 ;; seam itself is src/lib/turn-watch.mjs, with six unit tests.
-(define-public ai-bots-commit "e3e8c2619201b057727fab81c9e775b8963aa6a8")
+;; Pinned commit 92866f8 (0.5.14): the idle wait cap — Tiffany's waitTimeoutMs aborted a turn whose bots_wait was
+;; parked on a delegated job (the 2026-12-12 battlefronts turn reported "that turn came back empty (timed_out)"
+;; while the job ran on); settle() now re-arms on every tool result and park, onToolPark is finally forwarded to
+;; registrations, and bots_start/pi_run/pi_continue ping his chat that a job has started (notifyChat), with real
+;; handler timeouts for the long tools (the durable wrapper capped everything at 120 s).
+(define-public ai-bots-commit "92866f81edf38e2550f283141afde5f95a65eb03")
 
 (define-public ai-bots
   (package
@@ -110,7 +115,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.13")
+    (version "0.5.14")
     (source
      (origin
        (method git-fetch)
@@ -230,7 +235,11 @@
        ;; Same ritual at e3e8c26 (0.5.13, the slow-turn notice): poisoned …0x12 → …0x13, the build
        ;; answered actual hash
        ;; 0mz888mpq95cgyqbnjsia5ir63vhaxppcw9aavg0vp82hjbwhsii, pasted back verbatim below.
-       (sha256 (base32 "0mz888mpq95cgyqbnjsia5ir63vhaxppcw9aavg0vp82hjbwhsii"))))
+       ;; Same ritual at 92866f8 (0.5.14, the idle wait cap): poisoned 0mz8… → 1mz8… (leading digit
+       ;; is a base32 digit, not a hex prefix — see above), the build answered actual hash
+       ;; 1hd32lr3arjb0dzw0samagd9vphvcs6flaqqwwwpi3bqcrzsi8sh, re-measured with `guix hash -rx`
+       ;; and pasted back verbatim below.
+       (sha256 (base32 "1hd32lr3arjb0dzw0samagd9vphvcs6flaqqwwwpi3bqcrzsi8sh"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
