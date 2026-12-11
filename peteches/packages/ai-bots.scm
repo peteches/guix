@@ -96,7 +96,12 @@
 ;; the socket before reconnecting, stale closes no longer clear the current heartbeat, and a fatal
 ;; close exits loudly through onFatalClose. The loop connected 1255 times in 27 hours until Discord
 ;; reset the token for >1000 connections (measured 2026-12-11, /var/log/ruleslawyer-ai.log).
-(define-public ai-bots-commit "d2511ae875a89dd91d48783703d0e26e7c6092a2")
+;; Pinned commit e3e8c26 (0.5.13): the slow-turn notice — a RulesLawyer turn still running at
+;; durable.slowNoticeMs posts "still working" into its answer thread and waits for the doubled
+;; waitTimeoutMs cap (600 s), because a real answer committed 39 s after the old 300 s cap
+;; reported timed_out (measured 2026-12-11, docs/notes/slow-turn-notice-2026-12-11.md). The wait
+;; seam itself is src/lib/turn-watch.mjs, with six unit tests.
+(define-public ai-bots-commit "e3e8c2619201b057727fab81c9e775b8963aa6a8")
 
 (define-public ai-bots
   (package
@@ -105,7 +110,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.12")
+    (version "0.5.13")
     (source
      (origin
        (method git-fetch)
@@ -219,9 +224,13 @@
        ;; propagated-input — it lives in (gnu packages pdf), NOT python-xyz or engineering):
        ;; poisoned …s7rr → …s7rs, the build answered actual hash
        ;; 1q1r7qb3nyqmn1qzhji4qigpr360h6azyiiqphv16349fia70mk6, pasted back verbatim below.
-       ;; 0.5.12 bump (d2511ae, the discord reconnect-loop fix): poisoned …mk6 → …mk7; the build
-       ;; answers the actual hash for the checkout it fetches — paste it verbatim here.
-       (sha256 (base32 "0kh52v6yqbw8gv3wfqx3nhmla50zn0qzrr2ba8iz60r3jfhb0x12"))))
+       ;; 0.5.12 bump (d2511ae, the discord reconnect-loop fix): poisoned …mk6 → …mk7, the build
+       ;; answered actual hash 0kh52v6yqbw8gv3wfqx3nhmla50zn0qzrr2ba8iz60r3jfhb0x12, pasted back
+       ;; verbatim below.
+       ;; Same ritual at e3e8c26 (0.5.13, the slow-turn notice): poisoned …0x12 → …0x13, the build
+       ;; answered actual hash
+       ;; 0mz888mpq95cgyqbnjsia5ir63vhaxppcw9aavg0vp82hjbwhsii, pasted back verbatim below.
+       (sha256 (base32 "0mz888mpq95cgyqbnjsia5ir63vhaxppcw9aavg0vp82hjbwhsii"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
