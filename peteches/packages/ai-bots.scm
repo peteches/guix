@@ -92,7 +92,11 @@
 ;; hybrid RAG retrieval, durable memory, empty-index startup warning, corrected config notes),
 ;; src/lib/discord.mjs, the repaired rag-worker/storage pair, scripts/rag-ingest.mjs and
 ;; docs/notes/rag-ingest-2026-12-09.md, on top of f80e8b3/9f161e9 and 39e8296.
-(define-public ai-bots-commit "1d61179a4bffaa77ac3cae79c6f38b82d18304a0")
+;; Pinned commit d2511ae (0.5.12): the rules-lawyer Discord reconnect-loop fix — op 7/op 9 close
+;; the socket before reconnecting, stale closes no longer clear the current heartbeat, and a fatal
+;; close exits loudly through onFatalClose. The loop connected 1255 times in 27 hours until Discord
+;; reset the token for >1000 connections (measured 2026-12-11, /var/log/ruleslawyer-ai.log).
+(define-public ai-bots-commit "d2511ae875a89dd91d48783703d0e26e7c6092a2")
 
 (define-public ai-bots
   (package
@@ -101,7 +105,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.11")
+    (version "0.5.12")
     (source
      (origin
        (method git-fetch)
@@ -215,7 +219,9 @@
        ;; propagated-input — it lives in (gnu packages pdf), NOT python-xyz or engineering):
        ;; poisoned …s7rr → …s7rs, the build answered actual hash
        ;; 1q1r7qb3nyqmn1qzhji4qigpr360h6azyiiqphv16349fia70mk6, pasted back verbatim below.
-       (sha256 (base32 "1q1r7qb3nyqmn1qzhji4qigpr360h6azyiiqphv16349fia70mk6"))))
+       ;; 0.5.12 bump (d2511ae, the discord reconnect-loop fix): poisoned …mk6 → …mk7; the build
+       ;; answers the actual hash for the checkout it fetches — paste it verbatim here.
+       (sha256 (base32 "0kh52v6yqbw8gv3wfqx3nhmla50zn0qzrr2ba8iz60r3jfhb0x12"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
