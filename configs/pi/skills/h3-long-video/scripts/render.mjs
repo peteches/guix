@@ -18,7 +18,8 @@
 //
 // Flags:
 //   --run NAME          take name; windows are kept per name, so a new name is a fresh take
-//   --prompts FILE      JSON array of exactly 3 window prompt strings
+//   --prompts FILE      JSON array of 3 window prompt strings (~25 s take) or 6 (~60 s take);
+//                       the count selects the workflow template (see TEMPLATES below)
 //   --loras FILE        JSON array of {name, strength}; name is relative to the loras folder,
 //                       e.g. "minimaxloras/oral-cum/MM-H3 - Blowjob v3.safetensors"
 //   --ref PATH          reference image; defaults to Tiffany's canonical portrait (see below)
@@ -46,7 +47,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // '..','..','..' work, and a plain checkout sits at ~/area_51/aiBots, so REPO_DIR must be
 // probed (findRepo below), never derived.
 const SKILL_DIR = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
-const TEMPLATE = join(SKILL_DIR, 'assets', 'workflow-template.json');
+// Window count selects the workflow: 3 windows tile a 600-frame (~25 s) latent at the stock
+// context_length 226 / overlap 39; 6 windows need context_length 277 to tile the 1433-frame
+// (~60 s) latent (5*(82-12)+82 = 428 >= 417 video-latent frames). One template per count.
+const TEMPLATES = {
+  3: join(SKILL_DIR, 'assets', 'workflow-template.json'),
+  6: join(SKILL_DIR, 'assets', 'workflow-template-6w.json'),
+};
+// The PrimitiveStringMultiline node holding each window's prompt, per template.
+const TEXT_NODES = {
+  3: ['3072', '3073', '3074'],
+  6: ['3072', '3073', '3074', '3077', '3078', '3079'],
+};
 const BASE = process.env.COMFY_URL || 'https://comfyui.ts.peteches.co.uk';
 
 const args = process.argv.slice(2);
@@ -127,18 +139,18 @@ function refAsDataUri(path) {
  * @returns {object} API-format graph
  */
 function buildGraph(action) {
-  const wf = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
   if (!PROMPTS_FILE || !LORAS_FILE) throw new Error('--prompts and --loras are required to submit');
   const prompts = JSON.parse(readFileSync(PROMPTS_FILE, 'utf8'));
-  if (!Array.isArray(prompts) || prompts.length !== 3 || prompts.some((p) => typeof p !== 'string' || !p.trim())) {
-    throw new Error('--prompts must be a JSON array of exactly 3 non-empty window prompt strings');
+  if (!Array.isArray(prompts) || !TEMPLATES[prompts.length] || prompts.some((p) => typeof p !== 'string' || !p.trim())) {
+    throw new Error('--prompts must be a JSON array of 3 or 6 non-empty window prompt strings');
   }
+  const wf = JSON.parse(readFileSync(TEMPLATES[prompts.length], 'utf8'));
   const loras = JSON.parse(readFileSync(LORAS_FILE, 'utf8'));
   if (!Array.isArray(loras)) throw new Error('--loras must be a JSON array of {name, strength}');
   wf['3076'].inputs.data = JSON.stringify(loras);
-  wf['3072'].inputs.value = prompts[0];
-  wf['3073'].inputs.value = prompts[1];
-  wf['3074'].inputs.value = prompts[2];
+  TEXT_NODES[prompts.length].forEach((id, i) => {
+    wf[id].inputs.value = prompts[i];
+  });
   wf['2010'].inputs.image = refAsDataUri(findRef());
   wf['3067'].inputs.run_name = RUN;
   wf['3067'].inputs.action = action;
