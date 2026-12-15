@@ -1,0 +1,113 @@
+---
+name: h3-long-video
+description: Render long (multi-window) videos on the ComfyUI server with the H3 Long Auto workflow and its Geiru Window Director node, fully over the HTTP API. Use when asked to make a video longer than one MiniMax H3 window, to redo one window of an existing take, or to blend/approve windows. Picks the LoRAs, writes the window prompts, drives Direct (approve loop) and Blend all, and returns the finished mp4.
+---
+
+# H3 long video (Geiru Window Director)
+
+The `H3 Long Auto` workflow renders one continuous video as three windows (~9.4 s each, ~25 s
+total) and blends the joins. Its `GeiruWindowDirector` node's buttons are browser-side sugar over
+one graph input, `action` (`reroll|approve|rewind|blend|replace`), and all take state lives
+server-side under `output/geiru_window_director/<run_name>`. So the whole thing — Direct, Blend
+all, single-window redos — runs headless over the ComfyUI HTTP API. Measured 2026-12-11: a full
+three-window take plus blend in ~10 minutes with no browser and no file staging.
+
+ComfyUI base URL: `https://comfyui.ts.peteches.co.uk` (override with `COMFY_URL`).
+
+## Procedure
+
+1. **Choose LoRAs.** Read `references/lora-index.md` (a cached copy of the server's
+   `/media/models/comfyui/loras/minimaxloras/INDEX.md`). Pick 2–4 LoRAs whose motion or look fits
+   the scene: one for the primary action, others for the finish or a style. Note each entry's
+   trigger word if it has one — **weave trigger words into the prompt text** where they apply
+   (e.g. `TADAA` for the swallow LoRA, `CUMOUF` for the oral-creampie LoRA); LoRAs without a
+   trigger need none. To refresh the cache:
+   `ssh -i /run/secrets/peteches-automation-ssh-key comfyui 'cat /media/models/comfyui/loras/minimaxloras/INDEX.md' > references/lora-index.md`
+   Write the picks to a JSON file as `[{ "name": "<path under the loras folder>", "strength": 0.7-1.0 }]`,
+   names exactly as in the index, e.g. `minimaxloras/oral-cum/MM-H3 - Blowjob v3.safetensors`.
+   Names that do not exist on the server are skipped with a warning, so double-check spelling.
+
+2. **Write the three window prompts** to a JSON file as an array of exactly 3 strings. The workflow
+   is fixed at three windows. Each prompt must be a complete MiniMax H3 reference-generation prompt
+   with this structure, and the three must read as one continuous scene (same subject, same setting,
+   same lighting, rhythm carrying over; the last window carries the ending beat the asker wanted):
+
+   ```
+   subject_definitions:
+     <Subject 1> is <the person from Picture 1 — describe appearance from the reference image>.
+     <Subject 2> is <the setting, consistent across all three windows>.
+     <Subject 3> is <any other participant, only as visible>.
+
+     summary:
+     [reference generation] Part N of 3 of one continuous <scene>. <what happens in this window>.
+
+     retention_analysis:
+     <Subject 1> (appears in every shot): fully_preserved - keep <her features> exactly as in <Picture 1>.
+     <Subject 2> (the setting throughout): partially_preserved - the same <place> in every part.
+
+     detailed_description:
+     The target video is photorealistic live-action, cinematic, in <palette/tones>.
+
+     [Shot 1] <one medium/close shot, camera behaviour, timed beats with "At about 00:SS.SSS",
+     ending state of the window. Include the chosen LoRAs' trigger words here where relevant.>
+
+     overall_soundscape:
+     <diegetic sounds>.
+
+     non_diegetic_music:
+     <music, consistent across windows, building then resolving in the last one>.
+   ```
+
+3. **Render.** From this skill's directory (or by absolute path):
+
+   ```bash
+   node scripts/render.mjs run --run <unique_take_name> --prompts prompts.json --loras loras.json --out <name>.mp4
+   ```
+
+   The reference image defaults to Tiffany's canonical portrait
+   (`$TIFFANY_DATA_DIR/avatar/tiffany-reference.png`, then the dev checkout, then
+   `/var/lib/tiffany/avatar/`); pass `--ref <path>` for any other character. The script approves
+   windows until all three exist, blends, and writes the mp4. It prints the server-side status after
+   every step; exit code 1 means a failed or timed-out run — read its last status line before
+   retrying. A whole take takes ~10 minutes; run it in the background and poll, do not block a
+   turn on it.
+
+   Add `--send` whenever Peteches is the one asking: the finished clip goes straight back to him on
+   Telegram as an inline video (same promise the `generate_image` tool makes for pictures). The
+   target chat defaults to the configured reminder/allowed chats, else the most recent numeric chat
+   in the bot's chat map; override with `--chat ID`. `--caption TEXT` replaces the default one-line
+   caption. A send failure never fails the run — the mp4 stays on disk and the script says so.
+
+   If Tiffany has no shell of her own, delegate the script with the `pi_run` tool (cwd = this repo)
+   or ask Peteches to run it; the script needs nothing but node and network.
+
+4. **Deliver** the mp4: with `--send` Telegram already has it — say so and state the take name so
+   it can be resumed or redone later. Otherwise say_aloud it or hand the path over.
+
+## Redoing one window
+
+State is per `--run` name and survives restarts. To redo a single window of an existing take
+without re-rendering the others, queue one action against the same run name (the script's
+`submit`/`wait` verbs, or the browser buttons):
+
+- `approve` — keep the current window, make the next one (this is what Direct loops over).
+- `reroll` — make the current window again.
+- `rewind` — go back to `rewind_to_window` and make it again; later windows are dropped.
+- `replace` — remake only the selected window (2 or later) between its neighbours; later windows
+  and their handoffs are kept.
+- `blend` — once every window is made, the blended finish over the whole video.
+
+`node scripts/render.mjs status --run <name>` shows `{total, approved, pending, all_made, blended}`.
+A fresh `--run` name starts a clean take; reusing a name resumes the existing one.
+
+## Notes and traps
+
+- The queue is serial: never submit the next prompt before the previous settles (the script waits).
+- The reference goes into the graph as a base64 data URI through `LoadImageFromBase64OrUrl`, so
+  nothing is uploaded or staged on the server; keep reference images under a few MB.
+- Window length is `context_length` (226 frames ≈ 9.4 s) in the `H3ClownHybridWindows` node; the
+  `length` values on the prompt nodes (600/1433) are the take's totals, not per-window renders.
+- `bypass_blend: true` on the Director node joins windows as approved without blend steps; leave it
+  false for smooth joins.
+- If a run is rejected before starting, no `execution_success` ever comes: check the ComfyUI
+  error for that prompt id (`/history/<id>`) rather than waiting forever.

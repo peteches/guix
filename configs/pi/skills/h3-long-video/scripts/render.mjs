@@ -1,0 +1,312 @@
+#!/usr/bin/env node
+// Drive the "H3 Long Auto" Geiru Window Director workflow over the ComfyUI HTTP API only.
+//
+// Why this exists: the Director node's buttons (Direct / Blend all / Approve / Re-roll / Rewind /
+// Replace) are browser-side sugar over one graph input — `action` — and every bit of window state
+// (which windows exist, which are approved, whether the take is blended) lives server-side under
+// output/geiru_window_director/<run_name>. Measured 2026-12-11: a whole three-window take plus its
+// blend runs headless through this script, no browser and no uploads. The reference portrait goes
+// in as a base64 data URI through LoadImageFromBase64OrUrl, so nothing has to be staged on the
+// server's filesystem either.
+//
+// Verbs:
+//   run     full take: approve-loop until every window is made, then blend, then download the mp4
+//   status  print the server-side director status for a run
+//   submit  queue one action (approve|reroll|rewind|replace|blend) and print its prompt_id
+//   wait    block until a prompt_id settles
+//   blend   submit a blend and wait for it (shortcut for submit+wait)
+//
+// Flags:
+//   --run NAME          take name; windows are kept per name, so a new name is a fresh take
+//   --prompts FILE      JSON array of exactly 3 window prompt strings
+//   --loras FILE        JSON array of {name, strength}; name is relative to the loras folder,
+//                       e.g. "minimaxloras/oral-cum/MM-H3 - Blowjob v3.safetensors"
+//   --ref PATH          reference image; defaults to Tiffany's canonical portrait (see below)
+//   --out PATH          where the finished mp4 is written (run verb only; default ./<run>-final.mp4)
+//   --prompt ID         for wait
+//   --action NAME       for submit (default approve)
+//   --base URL          ComfyUI base URL (default https://comfyui.ts.peteches.co.uk or $COMFY_URL)
+//   --timeout MS        per-prompt wait budget (default 3600000)
+//   --send              send the finished mp4 back over Telegram (run verb only)
+//   --chat ID           target chat for --send (default: config allowedChats/reminderChats,
+//                       else the most recent numeric chat in <dataDir>/harness-chats.sqlite3)
+//   --caption TEXT      caption for --send (default: take name, length and size)
+//
+// Exit code is 0 on success, 1 on a failed or timed-out run, so a calling agent can branch on it.
+
+import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// realpath first: the skill now lives in the guix repo (configs/pi/skills) and is symlinked into
+// ~/.agents/skills, so resolving .. through the link would land in a different tree entirely.
+// That also means the aiBots checkout is NOT a fixed .. hop away from SKILL_DIR anymore — the
+// deployed service sets TIFFANY_WORKSPACE, a symlink back inside the repo would make the old
+// '..','..','..' work, and a plain checkout sits at ~/area_51/aiBots, so REPO_DIR must be
+// probed (findRepo below), never derived.
+const SKILL_DIR = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
+const TEMPLATE = join(SKILL_DIR, 'assets', 'workflow-template.json');
+const BASE = process.env.COMFY_URL || 'https://comfyui.ts.peteches.co.uk';
+
+const args = process.argv.slice(2);
+const verb = args[0] || 'status';
+const flag = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] != null ? args[i + 1] : dflt;
+};
+
+const RUN = flag('run', process.env.RUN || '');
+const PROMPTS_FILE = flag('prompts', '');
+const LORAS_FILE = flag('loras', '');
+const REF = flag('ref', '');
+const OUT = flag('out', '');
+const PROMPT_ID = flag('prompt', '');
+const ACTION = flag('action', 'approve');
+const TIMEOUT_MS = Number(flag('timeout', 3600000));
+const SEND = args.includes('--send');
+const CHAT = flag('chat', '');
+const CAPTION = flag('caption', '');
+
+if (!RUN) {
+  console.error('error: --run NAME is required');
+  process.exit(1);
+}
+
+/** ComfyUI HTTP helper: throws with the body on a non-2xx so the caller sees why. */
+async function api(path, opts) {
+  const r = await fetch(BASE + path, opts);
+  if (!r.ok) throw new Error(`${path} -> HTTP ${r.status}: ${(await r.text()).slice(0, 400)}`);
+  return r.json();
+}
+
+/**
+ * Find the aiBots checkout this skill needs (src/lib for --send, the portrait under findRef).
+ * The skill lives in the guix repo now, so the checkout is probed rather than derived:
+ * $TIFFANY_WORKSPACE (set by the deployed Tiffany service), the old '..','..','..' shape
+ * (works again if the skill is symlinked back inside the repo), then ~/area_51/aiBots.
+ * @returns {string} absolute path of the first candidate holding src/lib/config.mjs.
+ */
+function findRepo() {
+  const candidates = [];
+  if (process.env.TIFFANY_WORKSPACE) candidates.push(process.env.TIFFANY_WORKSPACE);
+  candidates.push(resolve(SKILL_DIR, '..', '..', '..'));
+  candidates.push(join(homedir(), 'area_51', 'aiBots'));
+  for (const p of candidates) if (existsSync(join(p, 'src', 'lib', 'config.mjs'))) return p;
+  throw new Error(
+    `could not find the aiBots checkout with src/lib/config.mjs (tried: ${candidates.join(', ')}) — ` +
+    'set TIFFANY_WORKSPACE to the checkout path and try again.',
+  );
+}
+
+/**
+ * Find a reference image: explicit --ref first, then Tiffany's canonical portrait in whatever
+ * data dir this process is configured with (TIFFANY_DATA_DIR), then the dev checkout, then the
+ * deployed service's store-independent path. Returns the first path that exists.
+ * @returns {string}
+ */
+function findRef() {
+  const candidates = [REF];
+  if (process.env.TIFFANY_DATA_DIR) candidates.push(join(process.env.TIFFANY_DATA_DIR, 'avatar', 'tiffany-reference.png'));
+  candidates.push(join(findRepo(), 'bots', 'Tiffany', 'data', 'avatar', 'tiffany-reference.png'));
+  candidates.push('/var/lib/tiffany/avatar/tiffany-reference.png');
+  for (const p of candidates) if (p && existsSync(p)) return p;
+  throw new Error(`no reference image found (tried: ${candidates.filter(Boolean).join(', ')})`);
+}
+
+/** @returns {string} a data: URI the LoadImageFromBase64OrUrl node accepts whole. */
+function refAsDataUri(path) {
+  const mime = /\.jpe?g$/i.test(path) ? 'image/jpeg' : 'image/png';
+  return `data:${mime};base64,${readFileSync(path).toString('base64')}`;
+}
+
+/**
+ * Build the prompt graph for one submission: template + loras + the three window prompts +
+ * reference + run name. The Director's `action` is set per call; everything else is per take.
+ * @param {string} action
+ * @returns {object} API-format graph
+ */
+function buildGraph(action) {
+  const wf = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
+  if (!PROMPTS_FILE || !LORAS_FILE) throw new Error('--prompts and --loras are required to submit');
+  const prompts = JSON.parse(readFileSync(PROMPTS_FILE, 'utf8'));
+  if (!Array.isArray(prompts) || prompts.length !== 3 || prompts.some((p) => typeof p !== 'string' || !p.trim())) {
+    throw new Error('--prompts must be a JSON array of exactly 3 non-empty window prompt strings');
+  }
+  const loras = JSON.parse(readFileSync(LORAS_FILE, 'utf8'));
+  if (!Array.isArray(loras)) throw new Error('--loras must be a JSON array of {name, strength}');
+  wf['3076'].inputs.data = JSON.stringify(loras);
+  wf['3072'].inputs.value = prompts[0];
+  wf['3073'].inputs.value = prompts[1];
+  wf['3074'].inputs.value = prompts[2];
+  wf['2010'].inputs.image = refAsDataUri(findRef());
+  wf['3067'].inputs.run_name = RUN;
+  wf['3067'].inputs.action = action;
+  wf['133'].inputs.filename_prefix = `clown_park/${RUN}`;
+  wf['3063'].inputs.filename_prefix = `latents/geiru_window_director/${RUN}`;
+  return wf;
+}
+
+/** Queue one prompt and return its id. */
+async function submit(action) {
+  const j = await api('/prompt', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: buildGraph(action), client_id: 'h3-long-video-skill' }),
+  });
+  console.log(`submitted action=${action} prompt_id=${j.prompt_id}`);
+  return j.prompt_id;
+}
+
+/** Block until a prompt settles; resolves {ok, status}. */
+async function waitFor(promptId, timeoutMs = TIMEOUT_MS) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const h = await api(`/history/${promptId}`);
+    const rec = h[promptId];
+    if (rec) {
+      const st = rec.status || {};
+      const ok = st.status_str === 'success' || (!st.status_str && rec.outputs);
+      return { ok: !!ok, status: st };
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  return { ok: false, status: { status_str: `timeout after ${timeoutMs}ms` } };
+}
+
+/** @returns {object|null} the server-side director status for this run, or null if unknown. */
+async function status() {
+  try {
+    return await api(`/geiru_window_director/status?run=${encodeURIComponent(RUN)}`);
+  } catch (e) {
+    console.log(`status error: ${e.message}`);
+    return null;
+  }
+}
+
+/** The finished video's filename for a settled prompt, from node 133's outputs. */
+async function finalVideoOf(promptId) {
+  const h = await api(`/history/${promptId}`);
+  const gifs = h[promptId]?.outputs?.['133']?.gifs;
+  if (!gifs?.length) throw new Error(`prompt ${promptId} produced no video output`);
+  return gifs[gifs.length - 1];
+}
+
+async function downloadVideo(gif, outPath) {
+  const q = new URLSearchParams({ filename: gif.filename, subfolder: gif.subfolder || '', type: gif.type || 'output' });
+  const r = await fetch(`${BASE}/view?${q}`);
+  if (!r.ok) throw new Error(`view -> HTTP ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  writeFileSync(outPath, buf);
+  console.log(`wrote ${outPath} (${gif.metadata?.width ?? '?'}x${gif.metadata?.height ?? '?'}, ${gif.metadata?.duration ?? '?'}s, ${buf.length} bytes)`);
+  return { path: outPath, bytes: buf.length, gif };
+}
+
+/**
+ * Who to send back to: explicit --chat, then the configured reminder/allowed chats, then the
+ * most recent numeric chat id in our chat map (Telegram ids are numeric; pseudo-chats like
+ * `cli` or `__scheduler__` are not people).
+ * @param {object} cfg the bot config
+ * @param {string} dataDir
+ * @returns {Promise<string|null>}
+ */
+async function resolveChat(cfg, dataDir) {
+  if (CHAT) return CHAT;
+  const tg = cfg?.telegram || {};
+  for (const list of [tg.reminderChats, tg.allowedChats]) {
+    const hit = (list || []).find((c) => /^[0-9]+$/.test(String(c)));
+    if (hit) return String(hit);
+  }
+  const mapFile = join(dataDir, 'harness-chats.sqlite3');
+  if (!existsSync(mapFile)) return null;
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(mapFile, { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT key FROM durable_chats WHERE key GLOB \'[0-9]*\' ORDER BY created_ms DESC').all();
+    return rows[0]?.key ?? null;
+  } finally {
+    db.close();
+  }
+}
+
+/** Send the finished take back over Telegram the way generate_image sends its pictures. */
+async function sendBack(sent, caption) {
+  // Absolute repo paths, not import.meta.url: the skill lives in the guix repo and is reached
+  // through a ~/.agents symlink, so only a probed repo root lands in the aiBots checkout.
+  const repo = findRepo();
+  const { loadBotConfig } = await import(pathToFileURL(join(repo, 'src', 'lib', 'config.mjs')).href);
+  const { createTelegram } = await import(pathToFileURL(join(repo, 'src', 'lib', 'telegram.mjs')).href);
+  const bot = loadBotConfig({ botDir: join(repo, 'bots', 'Tiffany') });
+  const token = await bot.secret('telegram_bot_token');
+  const chat = await resolveChat(bot.cfg, bot.dataDir);
+  if (!chat) throw new Error('no Telegram chat to send to (pass --chat ID)');
+  const tg = createTelegram({ token, allowedChats: [chat] });
+  const cap = caption || `H3 long-video take ${RUN}: ${sent.gif.metadata?.duration ?? '?'}s, ${(sent.bytes / 1048576).toFixed(1)} MB.`;
+  const res = await tg.sendFile(chat, { path: sent.path, mimeType: 'video/mp4', kind: 'video', duration: Number(sent.gif.metadata?.duration) || undefined, caption: cap });
+  console.log(`sent to telegram chat ${chat} as message ${res?.message_id ?? res?.result?.message_id ?? '?'}`);
+}
+
+const main = async () => {
+  if (verb === 'status') {
+    console.log(JSON.stringify(await status(), null, 1));
+    return;
+  }
+  if (verb === 'submit') {
+    await submit(ACTION);
+    return;
+  }
+  if (verb === 'wait') {
+    if (!PROMPT_ID) throw new Error('wait needs --prompt ID');
+    console.log('wait done:', JSON.stringify((await waitFor(PROMPT_ID)).status));
+    return;
+  }
+  if (verb === 'blend') {
+    const pid = await submit('blend');
+    const r = await waitFor(pid);
+    console.log('blend done:', JSON.stringify(r.status));
+    console.log('final status:', JSON.stringify(await status(), null, 1));
+    if (!r.ok) process.exit(1);
+    return;
+  }
+  if (verb === 'run') {
+    // The Direct button's loop, minus the browser: approve until every window exists.
+    for (let i = 1; i <= 12; i++) {
+      const before = await status();
+      console.log(`status before approve #${i}:`, JSON.stringify(before));
+      if (before?.all_made) break;
+      const pid = await submit('approve');
+      const r = await waitFor(pid);
+      if (!r.ok) {
+        console.log(`approve #${i} failed or timed out:`, JSON.stringify(r.status));
+        process.exit(1);
+      }
+      const after = await status();
+      console.log(`after approve #${i}:`, JSON.stringify(after));
+      if (after?.all_made) break;
+    }
+    const s = await status();
+    if (!s?.all_made) {
+      console.log('windows never all made; last status:', JSON.stringify(s));
+      process.exit(1);
+    }
+    const pid = await submit('blend');
+    const r = await waitFor(pid);
+    console.log('blend done:', JSON.stringify(r.status));
+    console.log('final status:', JSON.stringify(await status(), null, 1));
+    if (!r.ok) process.exit(1);
+    const gif = await finalVideoOf(pid);
+    const sent = await downloadVideo(gif, OUT || `${RUN}-final.mp4`);
+    if (SEND) {
+      try {
+        await sendBack(sent, CAPTION);
+      } catch (err) {
+        console.log(`telegram send failed: ${err.message} — the file is on disk at ${sent.path}`);
+      }
+    }
+    return;
+  }
+  console.error(`unknown verb "${verb}" (run|status|submit|wait|blend)`);
+  process.exit(1);
+};
+
+await main();
