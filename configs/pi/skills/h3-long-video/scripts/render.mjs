@@ -23,6 +23,9 @@
 //   --loras FILE        JSON array of {name, strength}; name is relative to the loras folder,
 //                       e.g. "minimaxloras/oral-cum/MM-H3 - Blowjob v3.safetensors"
 //   --ref PATH          reference image; defaults to Tiffany's canonical portrait (see below)
+//   --ref2 PATH          second reference image, wired as <Picture 2> on every
+//                       ReferenceToVideo node (the node's ref_images input autogrows;
+//                       ordinals in prompts are 1-based per type, so --ref is Picture 1)
 //   --out PATH          where the finished mp4 is written (run verb only; default ./<run>-final.mp4)
 //   --prompt ID         for wait
 //   --action NAME       for submit (default approve)
@@ -72,6 +75,7 @@ const RUN = flag('run', process.env.RUN || '');
 const PROMPTS_FILE = flag('prompts', '');
 const LORAS_FILE = flag('loras', '');
 const REF = flag('ref', '');
+const REF2 = flag('ref2', '');
 const OUT = flag('out', '');
 const PROMPT_ID = flag('prompt', '');
 const ACTION = flag('action', 'approve');
@@ -152,6 +156,20 @@ function buildGraph(action) {
     wf[id].inputs.value = prompts[i];
   });
   wf['2010'].inputs.image = refAsDataUri(findRef());
+  if (REF2) {
+    // MiniMaxH3ReferenceToVideo's ref_images input autogrows (ref_image_0..9); wire the
+    // second reference as ref_image_1 on every ReferenceToVideo node so all windows see it.
+    let id = '2011';
+    while (wf[id]) id = String(Number(id) + 1);
+    wf[id] = {
+      class_type: 'LoadImageFromBase64OrUrl',
+      inputs: { image: refAsDataUri(REF2), on_missing: 'error' },
+      _meta: { title: 'Reference 2' },
+    };
+    for (const n of Object.values(wf)) {
+      if (n.class_type === 'MiniMaxH3ReferenceToVideo') n.inputs['ref_images.ref_image_1'] = [id, 0];
+    }
+  }
   wf['3067'].inputs.run_name = RUN;
   wf['3067'].inputs.action = action;
   wf['133'].inputs.filename_prefix = `clown_park/${RUN}`;

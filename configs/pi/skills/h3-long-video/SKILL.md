@@ -71,8 +71,12 @@ ComfyUI base URL: `https://comfyui.ts.peteches.co.uk` (override with `COMFY_URL`
 
    The reference image defaults to Tiffany's canonical portrait
    (`$TIFFANY_DATA_DIR/avatar/tiffany-reference.png`, then the dev checkout, then
-   `/var/lib/tiffany/avatar/`); pass `--ref <path>` for any other character. The script approves
-   windows until all three exist, blends, and writes the mp4. It prints the server-side status after
+   `/var/lib/tiffany/avatar/`); pass `--ref <path>` for any other character. A second
+   character gets `--ref2 <path>`: it is wired as `ref_images.ref_image_1` on every
+   ReferenceToVideo node (that input autogrows, `ref_image_0`..`ref_image_9`), and the
+   node's docs say ordinals are 1-based per type, so `--ref` is `<Picture 1>` and
+   `--ref2` is `<Picture 2>` in the prompts. The script approves
+   windows until all of them exist, blends, and writes the mp4. It prints the server-side status after
    every step; exit code 1 means a failed or timed-out run — read its last status line before
    retrying. A whole take takes ~10 minutes; run it in the background and poll, do not block a
    turn on it.
