@@ -133,6 +133,12 @@
 (define %pi-config-defaults
   (repo-directory "configs/pi/defaults"))
 
+;; User pi skills shared by every account, installed by the pi home service
+;; into ~/.pi/agent/skills -- the same recursive-local-file mechanism
+;; (peteches home services emacs) uses for configs/emacs/lisp.
+(define %pi-skills
+  (repo-directory "configs/pi/skills"))
+
 ;; herdr's own pi integration, committed under configs/pi/ so it is
 ;; declarative instead of written by hand with `herdr integration install pi'
 ;; (see (peteches home modules pi)'s header for that mechanism).  It is the
@@ -228,6 +234,11 @@
    (list (service home-pi-service-type
                   (home-pi-configuration
                    (config-directory %pi-config-defaults)
+                   ;; configs/pi/skills is a SIBLING of the defaults dir
+                   ;; above, so it needs its own field -- it lands at
+                   ;; ~/.pi/agent/skills, the user skills directory pi
+                   ;; scans at startup (see pi.scm's SKILLS-DIRECTORY note).
+                   (skills-directory %pi-skills)
                    ;; The subagent tool -- scout/researcher/worker run as
                    ;; panes.  Symlinked straight from the store into
                    ;; ~/.pi/agent/extensions/pi-interactive-subagents; it is

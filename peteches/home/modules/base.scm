@@ -539,6 +539,10 @@
    (service home-pi-service-type
 	    (home-pi-configuration
 	     (config-directory (repo-directory "configs/pi/defaults"))
+             ;; -> ~/.pi/agent/skills, the user skills directory pi scans at
+             ;; startup.  Sibling of the defaults dir, so its own field; see
+             ;; (peteches home modules pi)'s SKILLS-DIRECTORY note.
+             (skills-directory (repo-directory "configs/pi/skills"))
 	     (extensions (list pi-mcp-adapter pi-interactive-subagents))
 	     (mcp-servers %desktop-mcp-servers)))
    ;; What used to sit between the pi service above and this line was

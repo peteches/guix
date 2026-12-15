@@ -12,6 +12,15 @@
 ;;; unlike Claude Code's ~/.claude.json there is no runtime-mutated state
 ;;; here to protect and no activation script is needed.
 ;;;
+;;; SKILLS-DIRECTORY is installed the way (peteches home services emacs)
+;;; installs its config-directory's lisp/ child: a recursive local-file of
+;;; the repo directory, symlinked into the agent directory.  pi discovers
+;;; USER skills from <agent-dir>/skills -- loadSkillsFromDirInternal
+;;; (join(resolvedAgentDir,"skills"), dist/bundle/chunks/chunk-OJP47DM6.js)
+;;; -- so configs/pi/skills lands at ~/.pi/agent/skills.  Kept as its own
+;;; field rather than a child of CONFIG-DIRECTORY because that points at
+;;; configs/pi/DEFAULTS; the two repo directories are siblings.
+;;;
 ;;; configs/pi/defaults/agents/ carries user-level overrides for the
 ;;; pi-interactive-subagents bundled agent definitions (researcher.md,
 ;;; scout.md, worker.md). The extension resolves each agent name in order:
@@ -523,6 +532,8 @@
   home-pi-configuration?
   (config-directory home-pi-configuration-config-directory
                     (default #f))
+  (skills-directory home-pi-configuration-skills-directory
+                    (default #f))
   (extensions       home-pi-configuration-extensions
                     (default '()))
   (extra-extension-files home-pi-configuration-extra-extension-files
@@ -535,10 +546,15 @@
   (filter (lambda (e) (not (member e '("." ".."))))
           (scandir directory)))
 
+;; Link the store copy of SRC (recursively when it is a directory) at the
+;; agent-directory-relative path TARGET -- the same mechanism
+;; (peteches home services emacs) uses for its config-directory children.
+(define (home-pi-link src target)
+  (list (string-append ".pi/agent/" target)
+        (local-file src #:recursive? (file-is-directory? src))))
+
 (define (home-pi-entry dir entry)
-  (let ((src (string-append dir "/" entry)))
-    (list (string-append ".pi/agent/" entry)
-          (local-file src #:recursive? (file-is-directory? src)))))
+  (home-pi-link (string-append dir "/" entry) entry))
 
 (define (home-pi-extension-entry pkg)
   "Symlink PKG's global npm-install output (lib/node_modules/<name>) to
@@ -616,6 +632,7 @@
 ;; instead of symlinked. See the module docstring.
 (define (home-pi-files-service config)
   (let ((dir        (home-pi-configuration-config-directory config))
+        (skills-dir (home-pi-configuration-skills-directory config))
         (extensions (home-pi-configuration-extensions config))
         (extra      (home-pi-configuration-extra-extension-files config))
         (servers    (home-pi-configuration-mcp-servers config)))
@@ -624,6 +641,15 @@
          (map (lambda (entry) (home-pi-entry dir entry))
               (remove (lambda (entry) (string=? entry "settings.json"))
                       (directory-children dir)))
+         '())
+     ;; Skills directory, installed the way (peteches home services emacs)
+     ;; installs its config-directory's lisp/: a recursive local-file of the
+     ;; repo directory, symlinked into the agent directory. pi discovers user
+     ;; skills from <agent-dir>/skills (loadSkillsFromDirInternal in
+     ;; dist/bundle/chunks/chunk-OJP47DM6.js: join(resolvedAgentDir,"skills")),
+     ;; so configs/pi/skills lands at ~/.pi/agent/skills.
+     (if skills-dir
+         (list (home-pi-link skills-dir "skills"))
          '())
      (map home-pi-extension-entry extensions)
      (map home-pi-extra-extension-entry extra)
