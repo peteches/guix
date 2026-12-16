@@ -18,8 +18,8 @@
 //
 // Flags:
 //   --run NAME          take name; windows are kept per name, so a new name is a fresh take
-//   --prompts FILE      JSON array of 3 window prompt strings (~25 s take) or 6 (~60 s take);
-//                       the count selects the workflow template (see TEMPLATES below)
+//   --prompts FILE      JSON array of 3 window prompt strings (~25 s take), 6 (~60 s take),
+//                       or 30 (~5 min take); the count selects the workflow template (TEMPLATES)
 //   --loras FILE        JSON array of {name, strength}; name is relative to the loras folder,
 //                       e.g. "minimaxloras/oral-cum/MM-H3 - Blowjob v3.safetensors"
 //   --ref PATH          reference image; defaults to Tiffany's canonical portrait (see below)
@@ -52,15 +52,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const SKILL_DIR = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
 // Window count selects the workflow: 3 windows tile a 600-frame (~25 s) latent at the stock
 // context_length 226 / overlap 39; 6 windows need context_length 277 to tile the 1433-frame
-// (~60 s) latent (5*(82-12)+82 = 428 >= 417 video-latent frames). One template per count.
+// (~60 s) latent (5*(82-12)+82 = 428 >= 417 video-latent frames); 30 windows tile a 6993-frame
+// (~291 s) latent at context_length 277 / overlap 39 (video_latent_t 2059, stride 70, last
+// window 1970-2058). One template per count.
 const TEMPLATES = {
   3: join(SKILL_DIR, 'assets', 'workflow-template.json'),
   6: join(SKILL_DIR, 'assets', 'workflow-template-6w.json'),
+  30: join(SKILL_DIR, 'assets', 'workflow-template-30w.json'),
 };
 // The PrimitiveStringMultiline node holding each window's prompt, per template.
 const TEXT_NODES = {
   3: ['3072', '3073', '3074'],
   6: ['3072', '3073', '3074', '3077', '3078', '3079'],
+  30: [
+    '3072', '3073', '3074', '3077', '3078', '3079',
+    ...Array.from({ length: 24 }, (_, i) => String(4000 + i)),
+  ],
 };
 const BASE = process.env.COMFY_URL || 'https://comfyui.ts.peteches.co.uk';
 
@@ -146,7 +153,7 @@ function buildGraph(action) {
   if (!PROMPTS_FILE || !LORAS_FILE) throw new Error('--prompts and --loras are required to submit');
   const prompts = JSON.parse(readFileSync(PROMPTS_FILE, 'utf8'));
   if (!Array.isArray(prompts) || !TEMPLATES[prompts.length] || prompts.some((p) => typeof p !== 'string' || !p.trim())) {
-    throw new Error('--prompts must be a JSON array of 3 or 6 non-empty window prompt strings');
+    throw new Error('--prompts must be a JSON array of 3, 6 or 30 non-empty window prompt strings');
   }
   const wf = JSON.parse(readFileSync(TEMPLATES[prompts.length], 'utf8'));
   const loras = JSON.parse(readFileSync(LORAS_FILE, 'utf8'));
@@ -300,7 +307,10 @@ const main = async () => {
   }
   if (verb === 'run') {
     // The Direct button's loop, minus the browser: approve until every window exists.
-    for (let i = 1; i <= 12; i++) {
+    // 12 iterations cover the 3- and 6-window takes; 30 windows need more headroom.
+    const nPrompts = PROMPTS_FILE ? JSON.parse(readFileSync(PROMPTS_FILE, 'utf8')).length : 0;
+    const maxApproves = nPrompts > 6 ? 34 : 12;
+    for (let i = 1; i <= maxApproves; i++) {
       const before = await status();
       console.log(`status before approve #${i}:`, JSON.stringify(before));
       if (before?.all_made) break;

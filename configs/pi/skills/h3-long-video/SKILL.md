@@ -6,10 +6,11 @@ description: Render long (multi-window) videos on the ComfyUI server with the H3
 # H3 long video (Geiru Window Director)
 
 The `H3 Long Auto` workflow renders one continuous video as a series of windows (~9.4 s each) and
-blends the joins. Two window counts ship: **3 windows ≈ 25 s** (`assets/workflow-template.json`)
-and **6 windows ≈ 60 s** (`assets/workflow-template-6w.json`). `scripts/render.mjs` picks the
-template from the number of prompts you hand it (3 or 6), so the length of the video you want is
-decided entirely by how many window prompts you write. Its `GeiruWindowDirector` node's buttons are browser-side sugar over
+blends the joins. Three window counts ship: **3 windows ≈ 25 s** (`assets/workflow-template.json`),
+**6 windows ≈ 60 s** (`assets/workflow-template-6w.json`) and **30 windows ≈ 5 min**
+(`assets/workflow-template-30w.json`). `scripts/render.mjs` picks the template from the number of
+prompts you hand it (3, 6 or 30), so the length of the video you want is decided entirely by how
+many window prompts you write. Its `GeiruWindowDirector` node's buttons are browser-side sugar over
 one graph input, `action` (`reroll|approve|rewind|blend|replace`), and all take state lives
 server-side under `output/geiru_window_director/<run_name>`. So the whole thing — Direct, Blend
 all, single-window redos — runs headless over the ComfyUI HTTP API. Measured 2026-12-11: a full
@@ -30,9 +31,10 @@ ComfyUI base URL: `https://comfyui.ts.peteches.co.uk` (override with `COMFY_URL`
    names exactly as in the index, e.g. `minimaxloras/oral-cum/MM-H3 - Blowjob v3.safetensors`.
    Names that do not exist on the server are skipped with a warning, so double-check spelling.
 
-2. **Write the window prompts** to a JSON file as an array of **3 strings (~25 s take) or 6 strings
-   (~60 s take)** — the count selects the workflow template, so pick it from what was asked: a
-   plain "long video" defaults to 3; anything asking for a minute, or for six beats, gets 6. Each
+2. **Write the window prompts** to a JSON file as an array of **3 strings (~25 s take), 6 strings
+   (~60 s take) or 30 strings (~5 min take)** — the count selects the workflow template, so pick it
+   from what was asked: a plain "long video" defaults to 3; anything asking for a minute, or for six
+   beats, gets 6; anything asking for ~5 minutes, or thirty beats, gets 30. Each
    prompt must be a complete MiniMax H3 reference-generation prompt with this structure, and all of
    them must read as one continuous scene (same subject, same setting, same lighting, rhythm
    carrying over; the last window carries the ending beat the asker wanted):
@@ -115,10 +117,24 @@ A fresh `--run` name starts a clean take; reusing a name resumes the existing on
 - The reference goes into the graph as a base64 data URI through `LoadImageFromBase64OrUrl`, so
   nothing is uploaded or staged on the server; keep reference images under a few MB.
 - Window length is `context_length` in the `H3ClownHybridWindows` node: 226 frames in the 3-window
-  template, **277 in the 6-window one** — 6 windows only tile the 1433-frame (~60 s) latent when the
-  context is 277 (five windows' worth of the 55-frame stride plus one 82-frame window covers 417
-  video latents; at 226 the same latent tiles into 8 windows and two prompts go unused). The
-  `length` values on the prompt nodes (600/1433) are the take's totals, not per-window renders.
+  template, **277 in the 6-window and 30-window ones** — 6 windows only tile the 1433-frame (~60 s)
+  latent when the context is 277 (five windows' worth of the 55-frame stride plus one 82-frame
+  window covers 417 video latents; at 226 the same latent tiles into 8 windows and two prompts go
+  unused). The `length` values on the prompt nodes (600/1433/6993) are the take's totals, not
+  per-window renders. The 30-window template's 6993 frames (~291 s) tile into exactly 30 windows at
+  context 277 / overlap 39 (video_latent_t 2059, stride 70; measured 2062 packed latents, 30
+  windows, verified 2026-12-16).
+- **The 30-window template needs a server-side patch.** MiniMax H3's `length` input is capped at
+  3600 frames upstream, and 5 minutes needs ~7000; the comfyui box carries a local commit
+  (`raise MiniMax H3 length max 3600 -> 16384`, on top of the upstream checkout at /srv/comfyui)
+  raising that cap. It survives `git pull --ff-only` (the update service refuses to run over local
+  commits rather than discarding them), but a hard reset of /srv/comfyui would drop it — re-apply
+  with `sudo sed -i 's/max=3600, step=17/max=16384, step=17/g'
+  /srv/comfyui/comfy_extras/nodes_minimax_h3.py` and `herd restart comfyui` if a 30-window take is
+  ever rejected with `Value ... bigger than max of 3600`.
+- A 30-window take is ~30x the work of a 6-window one: budget 1.5–2.5 hours for the full
+  approve-loop plus blend, and run it in the background. The render script's approve-loop cap is
+  raised to 34 iterations for prompt counts above 6.
 - `bypass_blend: true` on the Director node joins windows as approved without blend steps; leave it
   false for smooth joins.
 - If a run is rejected before starting, no `execution_success` ever comes: check the ComfyUI
