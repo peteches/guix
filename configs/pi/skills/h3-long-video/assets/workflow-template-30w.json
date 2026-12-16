@@ -114,24 +114,6 @@
       "ver": "0.30.0"
     }
   },
-  "130": {
-    "inputs": {
-      "samples": [
-        "124",
-        0
-      ],
-      "vae": [
-        "399",
-        0
-      ]
-    },
-    "class_type": "VAEDecode",
-    "_meta": {
-      "title": "Frames",
-      "cnr_id": "comfy-core",
-      "ver": "0.30.0"
-    }
-  },
   "131": {
     "inputs": {
       "samples": [
@@ -151,31 +133,29 @@
     }
   },
   "133": {
+    "class_type": "GeiruStreamVideoSave",
     "inputs": {
-      "frame_rate": 24,
-      "loop_count": 0,
-      "filename_prefix": "clown_park/run",
-      "format": "video/h264-mp4",
-      "pix_fmt": "yuv420p",
-      "crf": 16,
-      "save_metadata": true,
-      "trim_to_audio": false,
-      "pingpong": false,
-      "save_output": true,
-      "images": [
-        "130",
+      "samples": [
+        "124",
+        0
+      ],
+      "vae": [
+        "399",
         0
       ],
       "audio": [
         "131",
         0
-      ]
+      ],
+      "frame_rate": 24,
+      "filename_prefix": "clown_park/run",
+      "crf": 16,
+      "save_output": true
     },
-    "class_type": "VHS_VideoCombine",
     "_meta": {
-      "title": "SAVE THE VIDEO",
-      "cnr_id": "comfyui-videohelpersuite",
-      "ver": "1.7.7"
+      "title": "SAVE THE VIDEO (streaming)",
+      "cnr_id": "geiru_stream_video_save",
+      "ver": "1.0.0"
     }
   },
   "398": {

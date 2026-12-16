@@ -135,6 +135,20 @@ A fresh `--run` name starts a clean take; reusing a name resumes the existing on
 - A 30-window take is ~30x the work of a 6-window one: budget 1.5–2.5 hours for the full
   approve-loop plus blend, and run it in the background. The render script's approve-loop cap is
   raised to 34 iterations for prompt counts above 6.
+- **The 30-window template saves through `GeiruStreamVideoSave`, not VAEDecode + VHS_VideoCombine.**
+  The stock path decodes the whole 6993-frame take into one float32 buffer (~35 GB at 480x864)
+  before encoding, which OOM-killed the 50 GB comfyui box three times on 2026-12-16 (exit 137).
+  The custom node (`assets/geiru_stream_video_save.py`, installed on the server at
+  `/srv/comfyui/custom_nodes/geiru_stream_video_save/`) reuses the H3 VAE's own chunked decode and
+  pipes each finalized chunk straight into ffmpeg, so peak RAM is one decode chunk; it keeps node
+  id 133 and the `gifs` output contract so `render.mjs` needs no changes. The 3- and 6-window
+  templates still use VHS and blend fine (7.1 GB buffer at 1433 frames).
+- If a blend OOMs or the service restarts mid-blend, nothing is lost: per-window clips and the
+  director state survive, and the `blend` verb can be resubmitted with
+  `--prompts/--loras/--ref` (a bare `blend` submits nothing). As a last resort the per-window mp4s
+  (`output/clown_park/<run>_00001..30.mp4`, plus `-audio` companions, fetched via
+  `/view?filename=<name>&subfolder=clown_park&type=output`) can be concatenated locally with
+  ffmpeg at the measured joins (frames 0-238 of windows 1-29, frame 208 of window 30).
 - `bypass_blend: true` on the Director node joins windows as approved without blend steps; leave it
   false for smooth joins.
 - If a run is rejected before starting, no `execution_success` ever comes: check the ComfyUI
