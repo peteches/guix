@@ -106,7 +106,10 @@
 ;; while the job ran on); settle() now re-arms on every tool result and park, onToolPark is finally forwarded to
 ;; registrations, and bots_start/pi_run/pi_continue ping his chat that a job has started (notifyChat), with real
 ;; handler timeouts for the long tools (the durable wrapper capped everything at 120 s).
-(define-public ai-bots-commit "92866f81edf38e2550f283141afde5f95a65eb03")
+;; Pinned commit 6400330 (0.5.15): make_video — the h3-long-video workflow vendored into the
+;; package (bots/Tiffany/skills/) and wired as a first-class Tiffany tool over src/lib/video.mjs,
+;; so video takes no longer go through a pi session. On top of 92866f8 (the idle wait cap).
+(define-public ai-bots-commit "6400330a769d81af0fcc8c9a4dff61594b31e8f1")
 
 (define-public ai-bots
   (package
@@ -115,7 +118,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.14")
+    (version "0.5.15")
     (source
      (origin
        (method git-fetch)
@@ -239,7 +242,10 @@
        ;; is a base32 digit, not a hex prefix — see above), the build answered actual hash
        ;; 1hd32lr3arjb0dzw0samagd9vphvcs6flaqqwwwpi3bqcrzsi8sh, re-measured with `guix hash -rx`
        ;; and pasted back verbatim below.
-       (sha256 (base32 "1hd32lr3arjb0dzw0samagd9vphvcs6flaqqwwwpi3bqcrzsi8sh"))))
+       ;; Ritual at 6400330 (0.5.15, make_video): poisoned …si8sh → …si8sj, the build answered
+       ;; actual hash 1m1jnq7yajjymxynbrx51k2gsw0752qb7l5ssg955cq0k9rjm7c4, re-measured with
+       ;; `guix hash -rx` and pasted back verbatim below.
+       (sha256 (base32 "1m1jnq7yajjymxynbrx51k2gsw0752qb7l5ssg955cq0k9rjm7c4"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
