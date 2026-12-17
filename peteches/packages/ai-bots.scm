@@ -109,7 +109,16 @@
 ;; Pinned commit 6400330 (0.5.15): make_video — the h3-long-video workflow vendored into the
 ;; package (bots/Tiffany/skills/) and wired as a first-class Tiffany tool over src/lib/video.mjs,
 ;; so video takes no longer go through a pi session. On top of 92866f8 (the idle wait cap).
-(define-public ai-bots-commit "6400330a769d81af0fcc8c9a4dff61594b31e8f1")
+;; Pinned commit fc8f320 (0.5.16): the GURPS library and the RAG ingest fixes. The whole
+;; ~/area_51/40kCampaign/gurps tree (203 PDFs) is extracted and cleaned into
+;; bots/RulesLawyer/library/gurps, which matters *because the package ships bots/ wholesale*:
+;; before this the deployed rules-lawyer could embed GURPS into its index but its grep, read_file
+;; and list_dir still saw only wh40k, so a hit it quoted could not be read back. Two bugs in
+;; src/lib/rag-storage.mjs came out of the same ingest and are fixed in edfd7da — syncFts()
+;; interpolated chunk text into SQL, so one U+0000 in a Pyramid extraction ended the statement and
+;; rolled the batch back (95 of 127 chunks), and its plain FTS5 INSERT made any re-ingest of an
+;; indexed document fail with "constraint failed" (0 of 127). Both are pinned by unit tests.
+(define-public ai-bots-commit "fc8f320446435ca03bbdd41b0ccffaf40620c767")
 
 (define-public ai-bots
   (package
@@ -118,7 +127,7 @@
     ;; (a parked tool call is re-asked after a crash instead of answered with a synthetic error).  The version
     ;; names the store path — …-ai-bots-<version>/bin/tiffany — and that path is what shepherd compares, so
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
-    (version "0.5.15")
+    (version "0.5.16")
     (source
      (origin
        (method git-fetch)
@@ -245,7 +254,7 @@
        ;; Ritual at 6400330 (0.5.15, make_video): poisoned …si8sh → …si8sj, the build answered
        ;; actual hash 1m1jnq7yajjymxynbrx51k2gsw0752qb7l5ssg955cq0k9rjm7c4, re-measured with
        ;; `guix hash -rx` and pasted back verbatim below.
-       (sha256 (base32 "1m1jnq7yajjymxynbrx51k2gsw0752qb7l5ssg955cq0k9rjm7c4"))))
+       (sha256 (base32 "0y49f5bnxcv995g7z4ribc2y9nq2359psg86fg044jp0q00224an"))))
     (build-system copy-build-system)
     ;; Nothing is compiled: node and ffmpeg are wanted at run time by the installed bots, so they
     ;; propagate instead of being build-only inputs.  The @earendil-works packages propagate too:
