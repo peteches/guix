@@ -255,15 +255,21 @@
       ;; A lambda and not a bare constructor, so the secret reads happen at start.  Note the two
       ;; quotes on '#$static-env: they emit (quote ("TIFFANY_DATA_DIR=..." ...)), a list literal.
       ;; Unquoted, those strings land in call position and blow up with "Wrong type to apply".
-      #~(lambda _
+      #~(begin
           ;; This body is written into the generated shepherd service file, whose module scope is
           ;; Guix's %default-modules: (shepherd service), (guix build utils) and (guix build
           ;; syscalls).  fold/first/second come from SRFI-1 and string-trim-both from SRFI-13; they
-          ;; are not guaranteed to be visible there, so declare them — upstream does the same in
-          ;; its gexps (e.g. gnu/services/guix.scm).  Without this the service dies at start with
-          ;; "Unbound variable: fold", long after any syntax check would have noticed.
+          ;; are not guaranteed to be visible there, so declare them.  The use-modules has to run at
+          ;; LOAD time in the service file's own module, NOT inside the lambda: a use-modules in the
+          ;; lambda body only executes when shepherd calls the procedure, and it then binds the names
+          ;; in the ambient current-module (guile-user) while the lambda's own references to fold
+          ;; were already resolved against the file's module, so they stay unbound and the service
+          ;; dies at start with "Unbound variable: fold".  Measured 2026-12-17: the deployed 0.5.16
+          ;; file declares them inside the lambda and both aibots-tiffany and aibots-ruleslawyer
+          ;; fail to start; hoisting them into a begin ahead of the lambda fixes it.
           (use-modules (srfi srfi-1) (srfi srfi-13))
-          (let ((secret-env
+          (lambda _
+            (let ((secret-env
                  (fold (lambda (pair acc)
                          (let ((var (first pair))
                                (file (second pair)))
@@ -309,7 +315,7 @@
                                    ":/run/current-system/profile/bin"
                                    ":/run/current-system/profile/sbin:/run/setuid-programs")
                     (append secret-env '#$static-env))
-              #:log-file #$(%bot-log-file b))))))
+              #:log-file #$(%bot-log-file b)))))))
      (stop #~(make-kill-destructor)))))
 
 ;; ── Profile: enabling the service installs the bots ──────────────────────────────────────────
