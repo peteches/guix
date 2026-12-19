@@ -13,7 +13,10 @@
 ;; 2026-11-13: the pinned 2.11.8 hash failed with `hash mismatch for store
 ;; item`, and `go version -m` on the downloaded bundle showed it was built
 ;; from github.com/caddyserver/caddy/v2 v2.11.9 + github.com/caddy-dns/desec
-;; v1.1.0 — so the =version= field here is
+;; v1.1.0.  It moved again on 2026-12-19 — same caddy v2.11.9, desec plugin
+;; bumped v1.1.0 -> v1.1.1, verified from the bundle's .go.buildinfo (parsed
+;; with python, no `go` on this box) before re-chasing the hash — so the
+;; =version= field here is
 ;; only as true as the endpoint happens to be, and the hash has to be re-chased
 ;; whenever the bundle changes. Verify the bundle's real contents before
 ;; accepting a new hash, and do it this way, because ordinary =strings= output is
@@ -45,7 +48,7 @@
                            "&idempotency=2.10.0"))
        (file-name "caddy")
        (sha256
-        (base32 "06pjpizw8ajyhrfkzdq9sa04n24dxgpi0whs8h2xmyj2j5xhgxbc"))))
+        (base32 "12pfkzwvslfj46r70ga2155j1v4q3k9qxsgs64b5krsy2rm7yc0k"))))
     (build-system copy-build-system)
     (arguments
      (list
