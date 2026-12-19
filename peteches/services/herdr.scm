@@ -207,6 +207,17 @@ service gexp as plain data."
                          #$home "/.guix-home/profile/bin:"
                          #$home "/.guix-home/profile/sbin:"
                          #$home "/.guix-profile/bin:"
+                         ;; BEFORE the system profile dirs: Guix store binaries
+                         ;; are NOT setuid -- activation copies the setuid
+                         ;; programs to /run/privileged/bin (symlinked from
+                         ;; /run/setuid-programs) and sets the bit there.  With
+                         ;; the profile dirs first, `sudo' resolves to the
+                         ;; non-setuid store copy and dies with "must be owned
+                         ;; by uid 0 and have the setuid bit set".  Same
+                         ;; ordering as (peteches services tailscale) and
+                         ;; (peteches services caddy), which both prepend
+                         ;; /run/setuid-programs.
+                         "/run/setuid-programs:"
                          "/run/current-system/profile/bin:"
                          "/run/current-system/profile/sbin:"
                          "/run/privileged/bin"))))))
