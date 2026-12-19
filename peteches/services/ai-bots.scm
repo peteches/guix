@@ -312,8 +312,20 @@
                                    (let ((extra '#$(ai-bot-extra-paths b)))
                                      (if (null? extra) ""
                                          (string-append ":" (string-join extra ":"))))
+                                   ;; /run/setuid-programs goes BEFORE the system profile dirs,
+                                   ;; not after: Guix store binaries are not setuid -- activation
+                                   ;; copies the setuid programs to /run/privileged/bin and
+                                   ;; symlinks them from /run/setuid-programs -- so a bot that
+                                   ;; shells out to `sudo' with the profile dirs first resolves
+                                   ;; the non-setuid store copy and dies with "must be owned by
+                                   ;; uid 0 and have the setuid bit set".  Not hypothetical for
+                                   ;; the agents bots, which run as `peteches' and drive `herd'
+                                   ;; through passwordless sudo.  Same ordering as (peteches
+                                   ;; services herdr), (peteches services tailscale) and
+                                   ;; (peteches services caddy).
+                                   ":/run/setuid-programs"
                                    ":/run/current-system/profile/bin"
-                                   ":/run/current-system/profile/sbin:/run/setuid-programs")
+                                   ":/run/current-system/profile/sbin")
                     (append secret-env '#$static-env))
               #:log-file #$(%bot-log-file b)))))))
      (stop #~(make-kill-destructor)))))
