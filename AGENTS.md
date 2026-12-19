@@ -177,6 +177,35 @@ ls /var/guix/daemon-socket/socket   # present => builds work
 guix describe                       # lists channels => pulled guix in use
 ```
 
+**6. Two guixes share one Guile compile cache, and that produces a fake
+"broken repo" error.** On a box where both the system guix and a pulled guix
+exist (`scripts/deploy.scm` hardcodes `~/.config/guix/current/bin/guix`,
+while a plain `guix` on PATH is `/run/current-system/profile/bin/guix`),
+whichever one loads a repo module first compiles it into
+`~/.cache/guile/ccache/<guile-abi>/…`. Guile 3.0.9 and 3.0.11 share the same
+ABI directory name, so the cache collides. Load the repo with the *other*
+guix afterwards and every record defined with `define-record-type*` fails:
+
+```
+Throw to key `record-abi-mismatch-error' with args
+`(abi-check "~a: record ABI mismatch; recompilation needed"
+ (#<record-type <guix-extension>>) ())'
+```
+
+The message says "recompilation needed" and points at a record from
+`(gnu services base)`, which makes it look like the repo is broken. It is
+not — `git stash` the change and it still fails. Clear the cache and the next
+evaluation is clean:
+
+```bash
+rm -rf ~/.cache/guile/ccache
+```
+
+This cost two deploy attempts on 2026-12-19: a `guix-validator` subagent ran
+`guix system build` under the system guix, repopulated the cache, and the
+following `scripts/deploy.scm` run (pulled guix) died on the ABI error.
+`/root/.cache/guile/ccache` has the same trap for `sudo guix …`.
+
 Channel pins are single-sourced in `channels.scm` since
 dde86b3 (`%dagon-channels`). `critical-grind` pins the external app channel.
 for `guix pull -C`, and `critical-grind.scm` pins the external app channel.
