@@ -268,7 +268,17 @@
 		   (upstream "plane.spaniel-cordylus.ts.net:80"))
 		  (caddy-reverse-proxy
 		   (domain "battlefronts.ts.peteches.co.uk")
-		   (upstream "critical-grind-campaign.spaniel-cordylus.ts.net:8080"))))))      (service alloy-service-type
+		   (upstream "critical-grind-campaign.spaniel-cordylus.ts.net:8080"))
+		  ;; Static file publish point on the agents box -- nginx serves
+		  ;; /srv/artifacts with a directory listing (see agents.scm), and
+		  ;; this vhost makes it reachable as
+		  ;; artifacts.ts.peteches.co.uk.  The deSEC CNAME for this vhost
+		  ;; must exist before caddy can serve it: caddy-ensure-cnames may
+		  ;; create it on this deploy, but if it is missing, add it by hand
+		  ;; via the deSEC API (caddy-new-vhost skill, pitfall 1).
+		  (caddy-reverse-proxy
+		   (domain "artifacts.ts.peteches.co.uk")
+		   (upstream "agents.spaniel-cordylus.ts.net:8080"))))))      (service alloy-service-type
                (alloy-configuration
                 (hostname "caddy.peteches.co.uk")
                 (log-files (list (cons "/var/log/messages" "syslog")

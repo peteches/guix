@@ -18,6 +18,11 @@
 ;;   ruleslawyer  — Discord rules lawyer (ai-bots fleet), uses
 ;;                  llm.ts.peteches.co.uk (llama-server on comfyui) as its LLM
 ;;   sillytavern  — LLM roleplay web frontend on :8001, basic-auth protected
+;;   artifacts    — static file server (nginx) on :8080 over /srv/artifacts,
+;;                  published externally as artifacts.ts.peteches.co.uk via
+;;                  the caddy vhost in caddy.scm.  Any pi session (or human)
+;;                  publishes a file by copying it into /srv/artifacts; see
+;;                  the global `publish' pi skill (~/.pi/agent/skills/publish).
 ;;   tailscale    — MagicDNS mesh connectivity
 ;;   guix-home    — ONE home environment, `peteches', from
 ;;                  peteches/home/configs/agents-peteches.scm: the box's agent
@@ -99,6 +104,7 @@
   #:use-module (gnu system keyboard)
   #:use-module (gnu services)
   #:use-module (gnu services guix)           ;; guix-home-service-type
+  #:use-module (gnu services web)            ;; nginx-service-type
   #:use-module (peteches systems vm-base)
   #:use-module (peteches home configs agents-peteches)
   #:use-module (peteches services ai-bots)
@@ -333,6 +339,46 @@
       (simple-service 'sillytavern-firewall firewall-service-type
                       (nftables-rules
                        (input (list "tcp dport 8001 accept comment \"sillytavern\""))))
+      ;; artifacts — the fleet's static file publish point.  nginx serves
+      ;; /srv/artifacts with a directory listing on :8080; caddy forwards
+      ;; artifacts.ts.peteches.co.uk to agents.spaniel-cordylus.ts.net:8080
+      ;; (see caddy.scm), so anything dropped here gets a URL behind caddy.
+      ;; The directory is peteches-owned so any session -- this box's own pi
+      ;; sessions, or one scp'ing in from a desktop -- can publish by
+      ;; copying; nginx's worker only ever reads.  Files keep whatever mode
+      ;; scp/cp gives them (umask 022 => world-readable, which is what the
+      ;; nginx worker needs).
+      (service nginx-service-type
+               (nginx-configuration
+                (server-blocks
+                 (list (nginx-server-configuration
+                        (listen '("8080"))
+                        (server-name '("agents.spaniel-cordylus.ts.net"
+                                       "artifacts.ts.peteches.co.uk"))
+                        (root "/srv/artifacts")
+                        (index '())
+                        (locations
+                         (list (nginx-location-configuration
+                                (uri "/")
+                                (body '("autoindex on;"
+                                        "autoindex_exact_size off;"
+                                        "autoindex_localtime on;"))))))))))
+      ;; Create and own the publish directory.  Activation runs as root on
+      ;; this box, so getpw resolves peteches here (uid 1000); mkdir-p makes
+      ;; the service idempotent across redeploys.
+      (simple-service 'artifacts-directory activation-service-type
+                      #~(begin
+                          (use-modules (guix build utils))
+                          (mkdir-p "/srv/artifacts")
+                          (let ((pw (getpw "peteches")))
+                            (chown "/srv/artifacts"
+                                   (passwd:uid pw)
+                                   (passwd:gid pw))
+                            (chmod "/srv/artifacts" #o755))))
+      ;; Open the firewall for artifacts.
+      (simple-service 'artifacts-firewall firewall-service-type
+                      (nftables-rules
+                       (input (list "tcp dport 8080 accept comment \"artifacts\""))))
       ;; Tailscale — MagicDNS mesh connectivity.
       (service tailscale-service-type
                (list (tailscale-instance-configuration
