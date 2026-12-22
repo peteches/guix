@@ -1,0 +1,291 @@
+{
+  "9": {
+    "inputs": {
+      "filename_prefix": "image_minimax_h3_image_edit",
+      "images": [
+        "42",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image"
+    }
+  },
+  "29": {
+    "inputs": {
+      "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "30": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "31": {
+    "inputs": {
+      "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "32": {
+    "inputs": {
+      "prompt": [
+        "43",
+        0
+      ],
+      "width": [
+        "65",
+        0
+      ],
+      "height": [
+        "65",
+        1
+      ],
+      "clip": [
+        "30",
+        0
+      ],
+      "vae": [
+        "31",
+        0
+      ],
+      "images.image_0": [
+        "64",
+        0
+      ],
+      "images.image_1": [
+        "66",
+        0
+      ],
+      "images.image_2": [
+        "67",
+        0
+      ],
+      "images.image_3": [
+        "68",
+        0
+      ],
+      "images.image_4": [
+        "69",
+        0
+      ],
+      "images.image_5": [
+        "70",
+        0
+      ],
+      "images.image_6": [
+        "71",
+        0
+      ],
+      "images.image_7": [
+        "72",
+        0
+      ],
+      "images.image_8": [
+        "73",
+        0
+      ],
+      "images.image_9": [
+        "74",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ImageConditioning",
+    "_meta": {
+      "title": "MiniMax H3 Image Conditioning"
+    }
+  },
+  "33": {
+    "inputs": {
+      "conditioning": [
+        "32",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "Conditioning Zero Out"
+    }
+  },
+  "38": {
+    "inputs": {
+      "seed": 829298171354265,
+      "steps": 6,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "29",
+        0
+      ],
+      "positive": [
+        "32",
+        0
+      ],
+      "negative": [
+        "33",
+        0
+      ],
+      "latent_image": [
+        "32",
+        1
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "42": {
+    "inputs": {
+      "samples": [
+        "38",
+        0
+      ],
+      "vae": [
+        "31",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "43": {
+    "inputs": {
+      "value": "   <Picture 1> is a close-up crop of the pelvis of a nude succubus character with saturated violet-lilac\n skin. Re-render this crop with clear anatomical definition: plump neatly formed labia with distinct\n inner labia visible in a deeper violet-red tone, a subtle central cleft, soft natural folds and a faint\n moist sheen, hairless smooth skin around it. Match the existing soft frontal lighting, the violet-lilac\n skin tone, and the photographic realism of <Picture 1>. Change only the vulva detail; the surrounding\n skin, thighs and lower abdomen stay identical to <Picture 1>. No lettering."
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Text (user_prompt)"
+    }
+  },
+  "64": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "65": {
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": 1,
+      "multiple": 8
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Resolution Selector"
+    }
+  },
+  "66": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "67": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "68": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "69": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "70": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "71": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "72": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "73": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  },
+  "74": {
+    "inputs": {
+      "image": "",
+      "on_missing": "transparent_1px"
+    },
+    "class_type": "LoadImageFromBase64OrUrl",
+    "_meta": {
+      "title": "Load Image From Base64/URL/char_avatar"
+    }
+  }
+}
