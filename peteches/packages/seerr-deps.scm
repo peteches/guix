@@ -19,7 +19,25 @@
   #:use-module ((guix licenses)
                 #:prefix license:)
   #:use-module (guix build-system node)
-;  #:use-module (peteches packages mermaid)  ;; DEAD: not used in seerr-deps
+  ;; NOT dead.  Five of the versions pinned by seerr's pnpm-lock.yaml exist only
+  ;; in mermaid-deps and nowhere else: node-chokidar-3.6.0, node-fast-glob-3.3.3,
+  ;; node-is-glob-4.0.3, node-micromatch-4.0.8 and node-sucrase-3.35.1.  They are
+  ;; not in upstream (gnu packages node-xyz) either — measured against the pulled
+  ;; guix, which defines 180 node packages and none of these five.  Commenting
+  ;; this import out on 2026-12-04 (8043485) therefore made the module fail to
+  ;; evaluate with "node-micromatch-4.0.8: unbound variable" at the first
+  ;; post-Nov-17 jellyfin deploy.
+  ;;
+  ;; It has to be mermaid-DEPS, not mermaid: mermaid.scm carries an explicit
+  ;; #:export (node-mermaid-js-mermaid-cli), so importing it exposes exactly one
+  ;; binding and none of the dependency closure.  mermaid-deps.scm has no
+  ;; #:export clause, so all 786 of its define-public bindings are auto-exported.
+  #:use-module (peteches packages mermaid-deps)
+  ;; Also not dead: node-ts-node-10.9.2, referenced by node-postcss-load-config
+  ;; below, is defined only here.  mermaid-deps imports this same module for the
+  ;; same reason; an import is not re-exported, so mermaid-deps having it does not
+  ;; make it visible to us.
+  #:use-module (guix-science packages rstudio-node)
   #:use-module (gnu packages base)
   #:use-module (gnu packages commencement)
   #:use-module (gnu packages elf)
@@ -29,7 +47,6 @@
   #:use-module (gnu packages node-xyz)
   #:use-module (gnu packages python)
   #:use-module (gnu packages pkg-config)
-;  #:use-module (peteches packages mermaid)  ;; DEAD: not used in seerr-deps
   #:use-module (gnu packages databases))
 
 ;; ---------------------------------------------------------------------------
