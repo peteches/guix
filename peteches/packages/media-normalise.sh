@@ -1010,8 +1010,12 @@ item_id_for_path() {  # app library-folder -> id of the movie/series that owns i
               | jq -r --arg d "$d" '[.[] | select(.path == $d)] | last // empty | .id' ;;
     # An episode lives in <series path>/Season NN, so the longest series path that is a
     # prefix of this folder is its owner.  Matching only equality would find nothing for TV.
+    # $e binds the element: inside "$d | startswith(...)" a bare .path would resolve
+    # against the piped string $d, not the element, and jq would throw "Cannot index
+    # string with string", making every sonarr lookup come back empty (measured live
+    # on Sonarr 4.0.20 / jq 1.8.2 on 2026-12-22: all TV imports failed this way).
     sonarr) api sonarr GET /series \
-              | jq -r --arg d "$d" '[.[] | select($d == .path or ($d | startswith(.path + "/")))]
+              | jq -r --arg d "$d" '[.[] | . as $e | select($d == $e.path or ($d | startswith($e.path + "/")))]
                                     | sort_by(.path | length) | last // empty | .id' ;;
   esac
 }
