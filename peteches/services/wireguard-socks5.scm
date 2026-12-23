@@ -343,13 +343,51 @@
       (string-append "WireGuard tunnel " (wsc-interface config)
                      " inside network namespace \"" netns "\""
                      " (entire config decrypted from SOPS)"))
+     ;; SOPS decryption race guard: the `requirement' on
+     ;; sops-secret-<key> only proves the one-shot decryption service
+     ;; reported started, NOT that CONFIG-FILE has been materialised with
+     ;; real content -- on the 2026-12-23 boot of claude-workstation,
+     ;; wg-quick ran against a not-yet-decrypted (empty) config and the
+     ;; tunnel came up with no peers, no Address and no PostUp DNS, which
+     ;; in turn left socks5-proxy permanently failing its own nameserver
+     ;; guard below. Poll for up to 300s for a non-empty config -- the
+     ;; secret only materialised ~210s after that boot, so the timeout has
+     ;; to exceed it with margin -- and only refuse to start, loudly, if it
+     ;; never shows up: that's a real problem (the secret failing to
+     ;; decrypt), not just a slow boot.
+     ;;
+     ;; 'read-line' is fetched explicitly via a runtime module-ref, for
+     ;; the same free-variable reason documented in
+     ;; wsc-socks-shepherd-service's start below.
      (start #~(lambda _
                 #$(wsc-logged
                    (wsc-wg-log-file config)
                    #~(lambda ()
-                       (setenv "PATH" #$(wsc-wg-quick-path-env config))
-                       (zero? (system* #$ip "netns" "exec" #$netns
-                                        #$wg-quick "up" #$config-file))))))
+                       (define read-line (@ (ice-9 rdelim) read-line))
+                       (define (config-ready?)
+                         (and (file-exists? #$config-file)
+                              (call-with-input-file #$config-file
+                                (lambda (port)
+                                  (not (eof-object? (read-line port)))))))
+                       (let retry ((attempts-left 300))
+                         (cond
+                          ((config-ready?)
+                           (setenv "PATH" #$(wsc-wg-quick-path-env config))
+                           (zero? (system* #$ip "netns" "exec" #$netns
+                                            #$wg-quick "up" #$config-file)))
+                          ((> attempts-left 0)
+                           (sleep 1)
+                           (retry (- attempts-left 1)))
+                          (else
+                           (format (current-error-port)
+                                   "~a: refusing to start -- ~a is \
+still missing or empty after 300s (the sops secret hasn't decrypted); check \
+herd status sops-secret-~a~%"
+                                   #$(symbol->string
+                                      (wsc-wireguard-service-name config))
+                                   #$config-file
+                                   #$(wsc-sops-key config))
+                           #f)))))))
      ;; wg-quick runs under `set -e -o pipefail' and executes PreDown
      ;; hooks BEFORE actually deleting the interface (cmd_down): if a
      ;; PreDown command fails, the script aborts right there and the
