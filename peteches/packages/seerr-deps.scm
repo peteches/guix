@@ -9446,7 +9446,21 @@
             (lambda _
               (modify-json (delete-dependencies '("assume"
                                                   "@dabh/eslint-config-populist"
-                                                  "mocha" "nyc" "typescript"))))))))
+                                                  "mocha" "nyc" "typescript")))))
+          ;; The npm tarball ships nyc coverage output, and `npm pack --dry-run
+          ;; --json' reports the bulk of it as COLLAPSED placeholders — literally
+          ;; ".nyc_output/***.json" and ".nyc_output/processinfo/***.json", where
+          ;; *** stands for "many files" (measured on triple-beam 1.4.1 with
+          ;; node 24.18.0 on 2026-12-25: 2 of the 12 paths npm reports are
+          ;; collapsed).  guix's repack phase (ebb43a317a7, "Repack only files
+          ;; that npm would publish") hands those paths to tar verbatim, and tar
+          ;; does not expand them, so the build dies in repack with "Cannot stat:
+          ;; No such file or directory".  Deleting the directory removes the bad
+          ;; entries at the source; nothing in the package reads .nyc_output.
+          (add-before 'repack 'drop-nyc-coverage
+            (lambda _
+              (delete-file-recursively ".nyc_output")
+              #t)))))
     (home-page "https://github.com/winstonjs/triple-beam#readme")
     (synopsis
      "Definitions of levels for logging purposes & shareable Symbol constants.")
