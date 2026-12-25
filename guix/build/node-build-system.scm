@@ -308,10 +308,18 @@ dependencies."
     (define (link-bin name file)
       (let ((file (if (string-prefix? "./" file)
                       (string-drop file 2)
-                      file)))
+                      file))
+            (target (string-append out "/bin/" (basename name))))
         (mkdir-p (string-append out "/bin"))
-        (symlink (string-append pkg-dir "/" file)
-                 (string-append out "/bin/" (basename name)))))
+        ;; A package's own install phase may already have created this link.
+        ;; node-tailwindcss-3.4.17 replaces the npm install with a plain
+        ;; copy-recursively and symlinks bin/tailwindcss itself, so by the time
+        ;; this phase runs the link exists and symlink(2) fails with EEXIST,
+        ;; which took down the whole jellyfin system build.  guix's link is the
+        ;; authoritative one (absolute store path, from package.json), so
+        ;; replace whatever the install phase left behind.
+        (false-if-exception (delete-file target))
+        (symlink (string-append pkg-dir "/" file) target)))
     (match (assoc-ref pkg "bin")
       ((? string? file)
        (link-bin pkg-name file))
