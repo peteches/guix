@@ -165,8 +165,20 @@ dependencies."
     (for-each (lambda (dir)
                 (let ((nm (string-append dir "/lib/node_modules")))
                   (for-each (lambda (module)
-                              (hash-set! index (module-name module)
-                                         (string-append "file://" module)))
+                              ;; npm's file:-dependency handling can leave
+                              ;; directories *without* a package.json under
+                              ;; lib/node_modules: node-bcrypt-6.0.0's output
+                              ;; carries a copy of its node-addon-api input
+                              ;; named after the store-path basename and
+                              ;; holding nothing but a stray .stamp file.
+                              ;; Such entries are not modules -- skip them
+                              ;; instead of dying on the missing
+                              ;; package.json, which took down seerr's
+                              ;; patch-dependencies phase on 2026-12-25.
+                              (when (file-exists? (string-append module
+                                                                 "/package.json"))
+                                (hash-set! index (module-name module)
+                                           (string-append "file://" module))))
                             (list-modules nm))))
               input-paths)
     index))
