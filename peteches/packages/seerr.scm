@@ -96,19 +96,38 @@ dist/import.mjs and dist/module.js)."
                     (add-after 'install 'break-duplicate-file-content
                       (lambda* (#:key outputs #:allow-other-keys)
                         (let ((out (assoc-ref outputs "out"))
+                              (out-real (false-if-exception
+                                         (canonicalize-path
+                                          (assoc-ref outputs "out"))))
                               (seen (make-hash-table)))
                           (ftw out
                                (lambda (filename statinfo flag)
                                  (when (eq? flag 'regular)
-                                   (let ((content
-                                          (call-with-input-file filename
-                                            get-bytevector-all)))
-                                     (if (hash-ref seen content)
-                                         (call-with-output-file filename
-                                           (lambda (port)
-                                             (put-bytevector port content)
-                                             (put-u8 port 10)))
-                                         (hash-set! seen content #t))))
+                                   ;; npm symlinks some dependencies at sibling
+                                   ;; store paths, so ftw hands back files that
+                                   ;; really live in another package's already
+                                   ;; finalised (read-only) output.  Those are
+                                   ;; not hardlinked duplicates of *this*
+                                   ;; package, and rewriting one is both wrong
+                                   ;; and fatal: node-react-aria-breadcrumbs
+                                   ;; links node_modules/react-aria at
+                                   ;; node-react-aria-3.49.0, whose LICENSE came
+                                   ;; back EROFS and failed the whole build.
+                                   ;; Only touch files that really live under
+                                   ;; this output.
+                                   (let ((real (false-if-exception
+                                                (canonicalize-path filename))))
+                                     (when (and real out-real
+                                                (string-prefix? out-real real))
+                                       (let ((content
+                                              (call-with-input-file filename
+                                                get-bytevector-all)))
+                                         (if (hash-ref seen content)
+                                             (call-with-output-file filename
+                                               (lambda (port)
+                                                 (put-bytevector port content)
+                                                 (put-u8 port 10)))
+                                             (hash-set! seen content #t))))))
                                  #t))
                           #t))))))))
        ;; substitute-keyword-arguments only rewrites #:modules if the
