@@ -283,6 +283,16 @@ dist/import.mjs and dist/module.js)."
                   ;; Native SWC binding used by Next.js.
                   node-next-swc-linux-x64-gnu-16.2.11
 
+                  ;; react-popper's ESM code imports '@popperjs/core' and
+                  ;; d3-transition imports 'd3-selection'; their store
+                  ;; outputs carry no nested node_modules/ and webpack
+                  ;; resolves from the /gnu/store realpath, so these must
+                  ;; land in the build-tree top-level node_modules/ via
+                  ;; link-node-inputs -- same reason as the @react-spring/*
+                  ;; entries above.
+                  node-popperjs-core-2.11.8
+                  node-d3-selection-3.0.0
+
                   node-node-cache-5.1.2
                   node-node-schedule-2.1.1
                   node-nodemailer-9.0.1
@@ -439,6 +449,14 @@ dist/import.mjs and dist/module.js)."
           ;; only a defensive node-gyp-rebuild guard for packages consumed
           ;; as inputs by other node packages, irrelevant for this leaf app.
           (delete 'avoid-node-gyp-rebuild)
+
+          ;; Same name mismatch hits the standard build-addon phase, which
+          ;; reads out/lib/node_modules/<module-name ".">/package.json --
+          ;; i.e. .../seerrng/package.json, which the custom install phase
+          ;; never creates.  seerr is a leaf app with no root binding.gyp,
+          ;; so the phase can only ever be a no-op here; deleting it beats
+          ;; teaching it about the renamed directory.
+          (delete 'build-addon)
 
           (add-before 'patch-dependencies 'enter-package-json-directory
             (lambda _
@@ -653,7 +671,48 @@ dist/import.mjs and dist/module.js)."
                                                      (logior (stat:mode s)
                                                              #o200)))))
                                         (find-files target
-                                                    #:directories? #t)))
+                                                    #:directories? #t))
+                              ;; copy-recursively preserves relative symlinks
+                              ;; verbatim.  A target like
+                              ;; ../../../../../<hash>/lib/node_modules/X
+                              ;; resolves inside /gnu/store when read at the
+                              ;; store package's own depth, but the build tree
+                              ;; is one directory level shallower (source/
+                              ;; node_modules instead of <hash>/lib/
+                              ;; node_modules), so the same ../ chain
+                              ;; overshoots and the link dangles -- 37 of them
+                              ;; in seerr's tree, which is why `next build'
+                              ;; died with "Cannot find module
+                              ;; '@swc/helpers/_/_interop_require_default'".
+                              ;; Re-anchor every dangling relative link whose
+                              ;; tail names an existing /gnu/store path.
+                              (for-each
+                               (lambda (link)
+                                 (let ((link-target (readlink link)))
+                                   (unless (file-exists? link)
+                                     (let ((tail (let loop ((parts
+                                                             (string-split
+                                                              link-target #\/)))
+                                                   (if (and (pair? parts)
+                                                            (string=? (car parts)
+                                                                      ".."))
+                                                       (loop (cdr parts))
+                                                       parts))))
+                                       (let ((absolute (string-append "/gnu/store/"
+                                                                      (string-join
+                                                                       tail "/"))))
+                                         (when (and (pair? tail)
+                                                    (file-exists? absolute))
+                                           (delete-file link)
+                                           (symlink absolute link)
+                                           (format #t
+                                            "re-anchored dangling node module link ~a -> ~a~%"
+                                            link absolute)))))))
+                               (find-files target
+                                           (lambda (f s)
+                                             (eq? 'symlink
+                                                  (stat:type s)))
+                                           #:directories? #t)))
                             (begin
                               (format #t "linking node module ~a -> ~a~%"
                                       module-name directory)
@@ -1221,11 +1280,19 @@ with ~a~%"
                               (directory-entries bin)))))
 
               (mkdir-p "node_modules/.bin")
-              (for-each (lambda (input)
-                          (when (file-exists? (string-append input
-                                               "/lib/node_modules"))
-                            (link-bin-directory input)))
-                        (map cdr inputs))
+              ;; Skip the node runtime itself.  Its bins (node, npm, npx,
+              ;; corepack) are redundant -- the wrapper hardcodes the node
+              ;; store path -- and the .bin/node symlink breaks
+              ;; validate-runpath: node 24.22+'s shared libnode is reached
+              ;; via $ORIGIN/../lib, which the validator expands against
+              ;; the symlink's own directory instead of the store binary's.
+              (let ((node-input (assoc-ref inputs "node")))
+                (for-each (lambda (input)
+                            (when (and (file-exists? (string-append input
+                                                 "/lib/node_modules"))
+                                       (not (string=? input node-input)))
+                              (link-bin-directory input)))
+                          (map cdr inputs)))
               #t))
 
           ;; Build the frontend and backend.
