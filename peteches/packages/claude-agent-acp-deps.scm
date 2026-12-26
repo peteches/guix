@@ -12,7 +12,35 @@
   #:use-module ((guix licenses)
                 #:prefix license:)
   #:use-module (gnu packages node-xyz)
-  #:use-module (gnu packages base))
+  #:use-module (gnu packages base)
+  ;; Express/send/router etc. reference these shared npm-closure packages,
+  ;; which are defined (canonically) in seerr-deps; select them here rather
+  ;; than redefining, matching dev-mcp-servers.scm's pattern.  Without this
+  ;; the inputs lists below reference unbound variables and `package->bag'
+  ;; dies with "node-range-parser-1.2.1: unbound variable".
+  #:use-module ((peteches packages seerr-deps)
+                #:select (node-bytes-3.1.2
+                          node-content-type-1.0.5
+                          node-cross-spawn-7.0.6
+                          node-debug-4.4.3
+                          node-depd-2.0.0
+                          node-encodeurl-2.0.0
+                          node-escape-html-1.0.3
+                          node-etag-1.8.1
+                          node-fast-deep-equal-3.1.3
+                          node-http-errors-2.0.1
+                          node-json-schema-traverse-1.0.0
+                          node-mime-db-1.54.0
+                          node-on-finished-2.4.1
+                          node-parseurl-1.3.3
+                          node-proxy-addr-2.0.7
+                          node-range-parser-1.2.1
+                          node-require-from-string-2.0.2
+                          node-safer-buffer-2.1.2
+                          node-side-channel-1.1.0
+                          node-statuses-2.0.2
+                          node-unpipe-1.0.0
+                          node-vary-1.1.2)))
 
 (define-public node-object-assign-4.1.1
   (package
