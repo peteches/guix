@@ -76,8 +76,11 @@
      (list
       (sops-secret
        (key '("restic-password"))
-       (file (local-file "../../secrets/hosts/vault/restic.yaml"))
-       (path "/run/secrets/restic-password"))
+       ;; No (path ...): it names the very location sops already writes to
+       ;; (<secrets-dir>/<key-name>), so the activation would symlink the file
+       ;; onto itself and die with `In procedure symlink: File exists'.  See the
+       ;; note on the arr-api-key secrets in peteches/systems/jellyfin.scm.
+       (file (local-file "../../secrets/hosts/vault/restic.yaml")))
       (sops-secret
        (key '("ssh-key"))
        (file (local-file "../../secrets/hosts/vault/restic.yaml"))

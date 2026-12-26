@@ -84,15 +84,25 @@
       ;; read theirs on the arr VM; these are jellyfin's copies, used only to call
       ;; the APIs (find the item that owns a folder, ask it to rescan, register and
       ;; remove files).  Age-only recipients (no pgp), so only this VM can decrypt them.
+      ;;
+      ;; NOTE: no (path ...) here, and it must stay that way.  sops-guix already
+      ;; writes each secret to <secrets-dir>/<key-name>, i.e. exactly
+      ;; /run/secrets/radarr-api-key and /run/secrets/sonarr-api-key -- which is
+      ;; where media-normalise reads them from (its defaults).  Setting (path ...) to
+      ;; that same location makes the activation symlink a file onto itself, which
+      ;; dies with `In procedure symlink: File exists' (sops/build/activation.scm).
+      ;; That failed service drags down the whole sops-secrets aggregate, and
+      ;; file-system-/media declares (shepherd-requirements '(sops-secrets networking)),
+      ;; so the NAS CIFS share never mounted at boot: /media came up empty, Jellyfin
+      ;; could not find a single file, and every transcode died with
+      ;; `FFmpeg exited with code 254'.  Seen on the 2026-12-25 reboot.
       (sops-secret
        (key '("radarr-api-key"))
        (file (local-file "../../secrets/hosts/jellyfin/arr-api-keys.yaml"))
-       (path "/run/secrets/radarr-api-key")
        (permissions #o400))
       (sops-secret
        (key '("sonarr-api-key"))
        (file (local-file "../../secrets/hosts/jellyfin/arr-api-keys.yaml"))
-       (path "/run/secrets/sonarr-api-key")
        (permissions #o400)))
      #:with-nvidia? #t
      ;; RTX 2060 (Turing) is well clear of the 590+ pre-Turing GPU cutoff

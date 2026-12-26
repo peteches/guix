@@ -114,8 +114,12 @@
                    ;; .sops.yaml.
                    (sops-secret
                     (key '("deepgram-api-key"))
+                    ;; No (path ...): it names the very location sops already
+                    ;; writes to (<secrets-dir>/<key-name>), so the activation
+                    ;; would symlink the file onto itself and die with
+                    ;; `In procedure symlink: File exists'.  See the note on the
+                    ;; arr-api-key secrets in peteches/systems/jellyfin.scm.
                     (file (local-file "../../secrets/shared/deepgram.yaml"))
-                    (path "/run/secrets/deepgram-api-key")
                     (user "peteches")
                     (group "users")
                     (permissions #o400)))))))
