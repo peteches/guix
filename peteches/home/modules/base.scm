@@ -422,12 +422,14 @@
 
 				    "emacs-password-store"
 				    "emacs-password-store-otp"
-				    "emacs-auth-source-pass"
+				    ;; emacs-auth-source-pass removed upstream (d6dc2187fa5):
+				    ;; auth-source-pass.el is integrated into Emacs core.
 
 				    "emacs-marginalia"
 				    "emacs-vertico"
 
-				    "emacs-which-key"
+				    ;; emacs-which-key removed upstream (7526e8366c9): the
+				    ;; which-key bundled with Emacs 31 is more recent.
 
 				    "emacs-magit"
 
