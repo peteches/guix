@@ -64,6 +64,18 @@ creation_rules:
     age:
       - age127sr66dp0za797zes24lxlsj4pvc5nn0097mpcdmrckf468ycfdsjrhe6g # concourse-web01
 
+  # Backup of the LUKS keyfiles for proxmox3's drives, so that host can be
+  # recovered if its disks die.  The agents VM -- the usual age recipient for
+  # this directory -- itself lives on proxmox3, so this file is ALSO encrypted
+  # to the operator PGP key and is decryptable on the desktops independently of
+  # proxmox3.  Values are the base64 (single line) of each raw keyfile; restore
+  # by `base64 -d'.  Own rule because the general agents rule below is age-only
+  # and this file needs the PGP recipient; must stay above it (sops uses the
+  # first matching creation_rule).
+  - path_regex: secrets/hosts/agents/proxmox3-luks-keyfiles\.yaml$
+    pgp: "5FFB7006A36B0AEDE8D08E3753B1E002546A642A"
+    age: "age1ytrm8ea22xsvzlhqxc7jykuscn8wp4hmj8vg9ul7fcy9ncxutcwqepxjtd"
+
   # Also covers secrets/hosts/agents/peteches-automation-ssh.yaml -- the PRIVATE
   # half of the fleet-wide peteches automation keypair, moved here from
   # claude-workstation on 2026-11-05 (that box is a pure WireGuard/SOCKS jump
