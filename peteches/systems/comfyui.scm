@@ -49,6 +49,42 @@
 ;; missing/unformatted disk blocks boot. ColdStorage's copy is left in place
 ;; afterward as a live backup, not deleted.
 ;;
+;; Second data volume, /media/outputs (virtio2): generated images used to
+;; accumulate under the state dir on the 150G root disk, which reached 100%
+;; with ~31G of them. The root cause was that ComfyUI's output directory
+;; defaults to <state-dir>/output, i.e. onto the same filesystem as the
+;; store and the venv. This volume moves them off.
+;;
+;; The volume's layout is exactly two top-level directories, `outputs' and
+;; `temp', and nothing else — see the output-directory/temp-directory comment
+;; on the comfyui-configuration below for why temp moved with it. The
+;; migration that created this layout (2026-12-27) put the ~31G of pre-existing
+;; renders under outputs/ and left the mount root empty.
+;;
+;; Note that the mount ROOT is deliberately not chowned to the service user.
+;; comfyui-instance-activation chowns the resolved output/input/temp/user
+;; directories, and chown does not recurse, so nothing now claims /media/outputs
+;; itself: a fresh boot leaves it root:root 0755. comfyui can still traverse it
+;; (0755 is world r-x), which is all it needs, and a stray write at the root is
+;; DENIED rather than silently accepted — the louder of the two signals, and the
+;; reason to keep the root empty rather than merely tidy. Do not "fix" a
+;; root:root mount root by chowning it; that trades a visible failure for a
+;; mystery file. (An intermediate generation did chown it, so a box upgraded
+;; through that generation carries comfyui:comfyui there — see the note in
+;; docs/fleet-deployment.org about checking mounts after a deploy that adds
+;; one.)
+;;
+;; Encryption for this volume is deliberately HOST-side, not guest-side:
+;; proxmox3's nvme0n1 is LUKS2-encrypted and carries the `warm-storage'
+;; ZFS pool, whose zvol vm-120-disk-1 is attached to this VM as virtio2.
+;; The guest therefore only ever sees an ordinary virtio block device, so
+;; there are no #:mapped-devices and no LUKS keyfile here — unlike the
+;; desktops, whose roots are LUKS and do need both. Provisioning order on
+;; the Proxmox side is: LUKS2 the disk, open it via crypttab, create the
+;; ZFS pool on /dev/mapper/warmstorage, create the zvol, attach as virtio2,
+;; then mkfs.ext4 -L comfyui-outputs inside the guest before first boot
+;; with this entry.
+;;
 ;; GPU passthrough is configured on the Proxmox side (qm/terraform), not here
 ;; — this file only supplies what the *guest* needs to use the cards once
 ;; Proxmox hands them over.  Two GPUs are passed through to VM 120:
@@ -196,6 +232,17 @@
         (device "/dev/vdb")
         (type "ext4")
         (create-mount-point? #t)
+        (mount-may-fail? #f))
+      ;; LUKS-backed output volume — host-side encrypted, see the bootstrap
+      ;; note above. Referenced by label rather than /dev/vdc so the mount
+      ;; survives a virtio slot reorder. mount-may-fail? #f (like the models
+      ;; volume) because comfyui auto-starts and would otherwise write into
+      ;; an unmounted directory on the root disk.
+      (file-system
+        (mount-point "/media/outputs")
+        (device (file-system-label "comfyui-outputs"))
+        (type "ext4")
+        (create-mount-point? #t)
         (mount-may-fail? #f)))
      ;; restic-config and the guix-offload-key secret are both deliberately
      ;; omitted for now:
@@ -301,7 +348,27 @@
 		    "/run/current-system/profile/lib64"
 		    #~(string-append #$glib "/lib")))
 	     (open-firewall? #t)
-	     (container-extra-shares (list "/media/models"))
+	     ;; Outputs and temp both go to the LUKS-backed volume rather than the
+	     ;; state dir on the 150G root disk. The mount is a file-systems entry
+	     ;; with mount-may-fail? #f, so it is up before this service starts; it
+	     ;; must ALSO be listed in container-extra-shares, because ComfyUI
+	     ;; runs under `guix shell --container' and an unshared path is
+	     ;; invisible inside the sandbox. Both subdirectories live under the
+	     ;; shared /media/outputs, so one --share covers them both.
+	     ;;
+	     ;; temp moves with outputs deliberately: the video workflows below
+	     ;; (VideoHelperSuite, Frame-Interpolation, the H3 motion nodes) stage
+	     ;; intermediate frames under temp, and leaving it on the root disk
+	     ;; means a long render can refill the very filesystem this change
+	     ;; exists to protect. It was 8K when this moved, but that is the size
+	     ;; of an idle box, not the size of a render.
+	     ;;
+	     ;; input and user stay on the root disk: 216M and 32M respectively,
+	     ;; and user holds the sqlite history DB, which is small and benefits
+	     ;; from living beside the state dir.
+	     (output-directory "/media/outputs/outputs")
+	     (temp-directory "/media/outputs/temp")
+	     (container-extra-shares (list "/media/models" "/media/outputs"))
 	     ;; Pinned below the plain gcc-toolchain default (16.1.0 as of this
 	     ;; VM's channel pin): torch's cpp_extension build refuses to
 	     ;; compile against CUDA 13.0 with a g++ >=16.0 ("The current

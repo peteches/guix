@@ -665,11 +665,17 @@
          (log-dir (comfyui-resolved-log-dir config))
          (uv-project-dir (comfyui-configuration-uv-project-dir config))
          (uv-env (comfyui-configuration-uv-project-environment config))
+         ;; Use the *resolved* directory accessors rather than re-deriving
+         ;; state-dir/<name> here: output/input/temp/user can each be moved
+         ;; off the state dir via the corresponding configuration field, and
+         ;; a hardcoded state-dir/<name> would silently create (and chown)
+         ;; an empty directory the service never writes to, leaving the real
+         ;; target root-owned and unwritable by the service user.
          (dirs (append (list state-dir
-                             (string-append state-dir "/output")
-                             (string-append state-dir "/input")
-                             (string-append state-dir "/temp")
-                             (string-append state-dir "/user")
+                             (comfyui-resolved-output-directory config)
+                             (comfyui-resolved-input-directory config)
+                             (comfyui-resolved-temp-directory config)
+                             (comfyui-resolved-user-directory config)
                              cache-dir
                              (string-append cache-dir "/huggingface")
                              (string-append cache-dir "/uv")
