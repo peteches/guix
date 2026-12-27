@@ -179,6 +179,45 @@ regardless of what =/etc= or =guix system describe= say — run
 time is *after* the generation switch is it safe to trust the port/health
 check below as evidence the *new* config is what's actually serving.
 
+There is a third variant that bites specifically when a deploy *introduces* a
+new =file-systems= entry for a volume you had already mounted by hand — which
+is the normal order of operations when a disk is added to a running VM
+(provision, =mkfs=, mount, migrate the data, and only /then/ declare it).
+Guix gives every auto-mounted file system its own shepherd service, and that
+service mounts the filesystem at start. If the mount already exists, the
+mount fails:
+
+#+begin_src text
+guix deploy: warning: an error occurred while upgrading services
+  service: file-system-/media/outputs action: start
+  args: ("mount" "mount ~S on ~S: ~A" ("/dev/vdc" "///media/outputs"
+        "Device or resource busy") (16))
+#+end_src
+
+The deploy still exits 0 and the volume stays mounted — so =df=, =findmnt= and
+any health check all look right. What is wrong is that =/media/outputs= is now
+owned by nobody: =herd status file-system-/media/outputs= reports *stopped*.
+The filesystem is up only because of your manual mount, so nothing will
+remount it if it ever goes away, and a =herd start= on that service fails
+again with EBUSY for as long as the manual mount is present.
+
+The fix is to hand the mount back to its service. Confirm nothing holds it
+first (=sudo fuser -vm <mount>=, plus a scan of =/proc/*/cwd= — a service still
+running with that directory as its cwd will keep it busy):
+
+#+begin_src bash
+sudo umount /media/outputs
+sudo herd start file-system-/media/outputs
+findmnt -rno TARGET,SOURCE,FSTYPE | grep /media/outputs
+herd status file-system-/media/outputs
+#+end_src
+
+Check this on every deploy that adds a mount, because it is invisible to all
+four of the other checks in this section: the generation advanced, the service
+restarted, the port answers, and the filesystem is mounted — and the mount's
+own service is still stopped. Measured case: comfyui =/media/outputs=,
+generations 181→182 on 2026-12-27.
+
 The same trap has a quieter variant for daemons that read a *generated job
 table* rather than a config file — =mcron= above all. Its service definition
 does not change when only its schedule does, so shepherd leaves the daemon

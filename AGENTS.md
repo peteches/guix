@@ -116,6 +116,40 @@ problem with the file. Use `guix repl` instead, which has the gexp reader:
 guix repl -- /path/to/script.scm       # runs a Guile script with gexps available
 ```
 
+**1b. Bare `guix` may be the wrong guix, and it fails for the *repo's* reasons.**
+On a box with both a system guix and a pulled one, `guix` on PATH is
+`/run/current-system/profile/bin/guix` while `scripts/deploy.scm` hardcodes
+`~/.config/guix/current/bin/guix`. They can be far apart (system 1.5.0-7.5ceffb6
+vs the `channels.scm` pin), and the newer nonguix needs record fields the older
+one does not have. The result is a load FAIL that looks like a repo bug but is
+not — every `(peteches systems *)` module fails identically under the old guix,
+including unmodified ones:
+
+```
+nonguix/utils.scm:114:5: home-environment: extraneous field initializers
+  (transformation) in form (home-environment (inherit obj) ...)
+```
+
+Before believing any load failure, re-run it under the pulled guix and compare:
+
+```bash
+# WRONG on a two-guix box — may be the system guix, too old for the nonguix chain
+guix repl -L . -- /dev/stdin <<'EOF'
+(resolve-interface '(peteches systems comfyui))
+EOF
+
+# RIGHT — the guix scripts/deploy.scm actually uses
+~/.config/guix/current/bin/guix repl -L . -- /dev/stdin <<'EOF'
+(resolve-interface '(peteches systems comfyui))
+EOF
+```
+
+If *every* systems module fails the same way under one guix and passes under the
+other, the repo is fine and the guix is the problem. This cost a full handover
+cycle on 2026-12-27: a comfyui.scm change was reported as "load check
+unresolved, the nonguix chain looks pre-existing-broken" when in fact the change
+loaded cleanly and only the system guix was too old.
+
 **2. Parsing is not loading.** A parse check catches unbalanced parens but
 happily accepts a file with two `(define-module ...)` forms. Both checks are
 needed.
