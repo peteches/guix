@@ -26,6 +26,20 @@
 //   --ref2 PATH          second reference image, wired as <Picture 2> on every
 //                       ReferenceToVideo node (the node's ref_images input autogrows;
 //                       ordinals in prompts are 1-based per type, so --ref is Picture 1)
+//   --width N           generation width, --height N the height. Both required together and both
+//                       multiples of 32. Every shipped template hard-codes 480x864 (portrait) on
+//                       each ReferenceToVideo node, which is the model's stock shape rather than a
+//                       choice: the node's own default is 1344x768 and it accepts any multiple of 32
+//                       up to 16384, so this is the only way to get landscape or 768p output.
+//   --ref-audio1..3     standalone reference audio for voice timbre, max 3, wired onto every window
+//                       as <Audio N>. The value is a filename already in the server's input
+//                       directory, not a local path: POST the file to /upload/image first (the
+//                       /upload/audio route is GET-only on this server and answers 405), e.g.
+//                         curl -F "image=@voice.flac" -F "overwrite=true" $COMFY_URL/upload/image
+//                       Give each speaker's clip a distinct filename or the second upload silently
+//                       overwrites the first. /object_info's cached option list for LoadAudio is
+//                       stale after an upload; validation at /prompt time re-reads the directory,
+//                       so a stale list here does not mean the file is unusable.
 //   --out PATH          where the finished mp4 is written (run verb only; default ./<run>-final.mp4)
 //   --prompt ID         for wait
 //   --action NAME       for submit (default approve)
@@ -83,6 +97,14 @@ const PROMPTS_FILE = flag('prompts', '');
 const LORAS_FILE = flag('loras', '');
 const REF = flag('ref', '');
 const REF2 = flag('ref2', '');
+// Standalone reference audio (voice timbre), as a filename already uploaded to
+// ComfyUI's /upload/audio endpoint. Repeatable via --ref-audio1/2/3 (max 3).
+const REF_AUDIOS = [flag('ref-audio1', ''), flag('ref-audio2', ''), flag('ref-audio3', '')].filter(Boolean);
+// Generation resolution. The shipped templates hard-code 480x864 (portrait) on every
+// ReferenceToVideo node; the node's own default is 1344x768 landscape and both accept any
+// multiple of 32 up to 16384, so this overrides it without touching the template.
+const WIDTH = Number(flag('width', 0));
+const HEIGHT = Number(flag('height', 0));
 const OUT = flag('out', '');
 const PROMPT_ID = flag('prompt', '');
 const ACTION = flag('action', 'approve');
@@ -175,6 +197,34 @@ function buildGraph(action) {
     };
     for (const n of Object.values(wf)) {
       if (n.class_type === 'MiniMaxH3ReferenceToVideo') n.inputs['ref_images.ref_image_1'] = [id, 0];
+    }
+  }
+  if (REF_AUDIOS.length) {
+    // MiniMaxH3ReferenceToVideo's ref_audios input autogrows (ref_audio_0..2). Each entry is a
+    // LoadAudio node pointing at a file already uploaded to /upload/audio, wired onto every
+    // window so all of them see the same voice.
+    if (REF_AUDIOS.length > 3) throw new Error('at most 3 reference audio clips (--ref-audio1..3)');
+    REF_AUDIOS.forEach((name, i) => {
+      let id = String(5000 + i);
+      while (wf[id]) id = String(Number(id) + 1);
+      wf[id] = {
+        class_type: 'LoadAudio',
+        inputs: { audio: name },
+        _meta: { title: `Reference audio ${i + 1}` },
+      };
+      for (const n of Object.values(wf)) {
+        if (n.class_type === 'MiniMaxH3ReferenceToVideo') n.inputs[`ref_audios.ref_audio_${i}`] = [id, 0];
+      }
+    });
+  }
+  if (WIDTH || HEIGHT) {
+    if (!WIDTH || !HEIGHT) throw new Error('--width and --height must be given together');
+    if (WIDTH % 32 || HEIGHT % 32) throw new Error('--width/--height must be multiples of 32');
+    for (const k of Object.keys(wf)) {
+      if (wf[k].class_type === 'MiniMaxH3ReferenceToVideo') {
+        wf[k].inputs.width = WIDTH;
+        wf[k].inputs.height = HEIGHT;
+      }
     }
   }
   wf['3067'].inputs.run_name = RUN;

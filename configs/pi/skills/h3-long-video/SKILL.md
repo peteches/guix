@@ -78,6 +78,23 @@ ComfyUI base URL: `https://comfyui.ts.peteches.co.uk` (override with `COMFY_URL`
    ReferenceToVideo node (that input autogrows, `ref_image_0`..`ref_image_9`), and the
    node's docs say ordinals are 1-based per type, so `--ref` is `<Picture 1>` and
    `--ref2` is `<Picture 2>` in the prompts. The script approves
+   **Output shape is not the template's business unless you say so.** Every shipped template
+   hard-codes `width: 480, height: 864` on each ReferenceToVideo node, so a take renders portrait
+   480x864 no matter what the reference images look like — that is the model's stock shape, not a
+   deliberate choice, and the node's own default is 1344x768. Pass `--width 1344 --height 768` (or
+   any pair of multiples of 32) for landscape or 768p; without them you get portrait 480p and will
+   probably not want it. A 1344x768 three-window take measured ~9 minutes against ~7 for 480x864.
+
+   **Voice timbre needs `--ref-audio1..3`** (max 3), wired as `ref_audios.ref_audio_0`.. on every
+   window. The value is a filename already in the server's input directory rather than a local path,
+   so upload first: `curl -F "image=@voice.flac" -F "overwrite=true" $COMFY_URL/upload/image`.
+   Two traps: `/upload/audio` is GET-only on this server and answers 405, so `/upload/image` is the
+   route that works, and it keys on the basename, so two speakers' clips both called `voice.flac`
+   silently overwrite each other — give them distinct names. `/object_info`'s cached option list for
+   `LoadAudio` stays stale after an upload; validation at `/prompt` time re-reads the directory, so
+   a stale list does not mean the file is unusable.
+
+   The script approves
    windows until all of them exist, blends, and writes the mp4. It prints the server-side status after
    every step; exit code 1 means a failed or timed-out run — read its last status line before
    retrying. A whole take takes ~10 minutes; run it in the background and poll, do not block a
@@ -114,8 +131,14 @@ A fresh `--run` name starts a clean take; reusing a name resumes the existing on
 ## Notes and traps
 
 - The queue is serial: never submit the next prompt before the previous settles (the script waits).
-- The reference goes into the graph as a base64 data URI through `LoadImageFromBase64OrUrl`, so
-  nothing is uploaded or staged on the server; keep reference images under a few MB.
+- Reference *images* go into the graph as a base64 data URI through `LoadImageFromBase64OrUrl`, so
+  nothing is staged on the server; keep reference images under a few MB. Reference *audio* is the
+  exception: `LoadAudio` reads a filename out of the server's input directory, so `--ref-audioN`
+  files do have to be uploaded and they accumulate there.
+- Speech comes out wrong unless it is dictated. A prompt that says a character "speaks a short
+  phrase" without giving the words produces invented gibberish, and an unspecified speaker will
+  sometimes turn into a narrator over the top of the scene. Either give the exact sentence and say
+  it is the only thing said, or say nobody speaks and there is no voice-over.
 - Window length is `context_length` in the `H3ClownHybridWindows` node: 226 frames in the 3-window
   template, **277 in the 6-window and 30-window ones** — 6 windows only tile the 1433-frame (~60 s)
   latent when the context is 277 (five windows' worth of the 55-frame stride plus one 82-frame
