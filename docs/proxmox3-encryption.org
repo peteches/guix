@@ -1,0 +1,420 @@
+#+TITLE: proxmox3 disk encryption — runbook
+#+STARTUP: overview
+
+* Goal
+
+Encrypt the two physical drives on =proxmox3= that are still plaintext, so
+every byte on the box is at rest encrypted:
+
+| device     | role                         | before            | after                          |
+|------------+------------------------------+-------------------+--------------------------------|
+| =/dev/sda=   | coldstorage (18.2T HDD)      | LUKS2 (keyfile)   | unchanged                      |
+| =/dev/nvme0n1= | warmstorage (931G NVMe)   | LUKS2 (keyfile)   | unchanged                      |
+| =/dev/nvme2n1= | hot-storage (3.6T NVMe, ZFS)| **plaintext**     | LUKS2 + ZFS on =/dev/mapper/=  |
+| =/dev/nvme1n1= | OS disk (931G NVMe)       | **plaintext LVM** | LUKS2 + LVM inside, keyfile on the ESP |
+
+The =zd0= / =zd16= devices that show up in =blkid= are *not* physical disks —
+they are the host-side view of comfyui's two ZFS zvols (=hot-storage/vm-120-
+disk-0/1=), already covered by the hot-storage work below.
+
+The OS disk is unlocked by a **generated keyfile that lives on the
+unencrypted EFI partition** (=p2=), so the whole boot is unattended. The
+three data-pool keyfiles then live on the now-decrypted root and unlock
+automatically via =systemd-cryptsetup=.
+
+Keyfile-first is a deliberate *first pass*, not the end state: all four
+keyfiles are backed up to the SOPS file
+=secrets/hosts/agents/proxmox3-luks-keyfiles.yaml= (see "Key management"
+below), the unattended boot is tested with a cold reboot, and a later
+rotation replaces them — the root moving to a manual passphrase at that
+point. The KVM is the escape hatch if anything goes wrong.
+
+* Design decisions (why it is shaped this way)
+
+- **Data pools: LUKS *under* ZFS, not ZFS native encryption.** Matches the
+  existing =coldstorage= / =warmstorage= pattern (a =cryptsetup-keys.d=
+  keyfile + a =/etc/crypttab= entry), so there is one consistent unlock
+  mechanism. ZFS native encryption (=encryption=on keylocation=prompt=) is
+  fiddlier for a non-root pool.
+- **OS disk: LUKS2 on =nvme1n1p3= in place.** =p1= (BIOS boot) is untouched
+  and =p2= (EFI) keeps its partition UUID (=EC3B-DE7C=, referenced by
+  =/etc/fstab=) and its GRUB loader, so GRUB needs no reinstall. LVM is
+  rebuilt /inside/ the LUKS container, so =/dev/mapper/pve-root= and the
+  existing =root=/dev/mapper/pve-root= kernel cmdline stay valid — the only
+  boot-entry change is adding =cryptdevice= for the initramfs.
+- **Root unlocked by a keyfile on the ESP; the ESP stub gains one line.**
+  =/boot= is on the root LV, so GRUB must decrypt the root to read the
+  kernel/initrd — and GRUB's cryptodisk can only /prompt/, it cannot find a
+  keyfile by itself. So the root keyfile is generated onto the unencrypted
+  =p2= and the 201-byte =grub.cfg= stub there gains one appended line,
+  =cryptomount -k (hd?,gpt2)/root.key -u <luks-uuid>=, above its existing
+  =search.fs_uuid=. The initramfs gets a baked copy of the same keyfile via
+  the =cryptroot= hook, so =systemd= also unlocks unattended. Everything is
+  hand-editable and revertible; the KVM stays the escape hatch.
+- **Keyfile-first, rotate later.** =coldstorage=, =warmstorage= and
+  =hotstorage= keep keyfile unlock, and their keyfiles sit on the encrypted
+  root, so they only become readable /after/ the root is unlocked. All four
+  keyfiles are then backed up to SOPS ("Key management"), the unattended
+  boot is tested, and a rotation replaces them — the root moving to a manual
+  passphrase at that point.
+- **The =/etc/pve= tar is a backup, not the source of truth.** =/etc/pve= is
+  a pmxcfs (FUSE) mount backed by =/var/lib/pve-cluster/config.db= (SQLite),
+  which lives on the root LV. A =dd= of the root LV therefore captures the
+  whole PVE config. The =/etc/pve= tar is a human-readable extra.
+
+* Boot chain after the work (read this before the first reboot)
+
+=/boot= (kernel, initrd, =grub.cfg=) is on the root LV, which becomes LUKS.
+So **GRUB itself must decrypt the root** to read the kernel/initrd. This is
+the standard Debian "encrypted + LVM" arrangement and is supported here:
+
+- GRUB 2.12 has =cryptodisk.mod=, =luks2.mod=, =lvm.mod= installed.
+- =cryptsetup-initramfs= is installed; its =cryptroot= hook reads
+  =/etc/crypttab=.
+- The rebuild sets =GRUB_ENABLE_CRYPTODISK=y=, adds
+  =cryptdevice=UUID=<p3-luks-uuid>:cryptroot= to =GRUB_CMDLINE_LINUX=, adds a
+  =cryptroot= line to =/etc/crypttab= whose keyfile is
+  =/dev/disk/by-partuuid/<esp-partuuid>/root.key=, and appends the
+  =cryptomount -k= line to the ESP =grub.cfg= stub.
+
+Expected behaviour on next boot — **unattended, no prompts**:
+
+1. GRUB reads the ESP stub, which cryptomounts the root LUKS with
+   =root.key= from the ESP, then finds the root by its filesystem UUID and
+   loads kernel + initrd. (GRUB may also probe =coldstorage= /
+   =warmstorage= / =hotstorage=; their keyfiles are not on the ESP yet, so if
+   it ever stops on a prompt for one of those, press *Escape* — they unlock
+   by keyfile once the root is up.)
+2. The kernel boots; the initramfs finds =cryptroot= already unlocked (or
+   unlocks it from its baked-in keyfile copy) and activates LVM =pve=.
+3. =systemd-cryptsetup= unlocks coldstorage/warmstorage/hotstorage from the
+   keyfiles on the now-decrypted root; ZFS pools import; =pve= services start;
+   the =onboot= VMs (111 112 113 118 119 120 121) auto-start.
+
+If the box halts at a =grub>= prompt instead, the ESP stub edit is wrong —
+see "GRUB rescue" below.
+
+* Stage 1a — snapshot + full send of hot-storage to coldstorage  (ONLINE)
+
+Runs on the live host with comfyui (and this pi session) up. =hot-storage=
+holds comfyui's model disk, which is effectively read-only while llamacpp
+serves, so a full =zfs send= is safe live.
+
+#+BEGIN_SRC sh
+ssh root@proxmox3
+zfs snapshot -r hot-storage@pre-encrypt
+nohup zfs send -Rc hot-storage@pre-encrypt \
+  > /mnt/pve/coldstorage/backups/hot-storage-pre-encrypt.zfs.send \
+  2> /mnt/pve/coldstorage/backups/hot-storage-send.err &
+# watch:
+watch -n5 'ls -l /mnt/pve/coldstorage/backups/hot-storage-pre-encrypt.zfs.send'
+#+END_SRC
+
+Notes:
+- =-R= needs a snapshot on the child zvol too — hence =-r= (=snapshot -r=).
+- =hot-storage/vm-120-disk-0= carried a =refreservation= of 3.47T that pinned
+  the pool; it was cleared with =zfs set refreservation=none= before the
+  snapshot would fit. If a future snapshot says "out of space" despite free
+  pool space, check =zfs get -r refreservation hot-storage=.
+- The send runs at ~250 MB/s (coldstorage is a spinning HDD) → ~2.5 h for
+  2.25 T.
+
+* Stage 1b — rebuild hot-storage on LUKS  (SHORT WINDOW, comfyui down)
+
+Cannot start until 1a finishes (the new pool must be created on nvme2n1,
+which still holds the old pool). This costs a comfyui outage of roughly the
+stream-read time (~2.5–3 h): 1b stops VM 120, and this pi session's model is
+served by VM 120, so the session goes offline with it and resumes when 1b
+restarts the VM. Do it in the same maintenance window as Phase 2 if possible.
+
+**Scripted (preferred).** =proxmox3-encrypt.sh= has a =hotstorage= mode that
+does all of it. It stops VM 120, takes the incremental, LUKS-formats nvme2n1
+with a generated keyfile, recreates the pool, receives the data, and restarts
+VM 120. Run it under =nohup= because this session's model is served by VM 120
+and will be offline for the duration:
+
+#+BEGIN_SRC sh
+ssh root@proxmox3
+nohup bash /root/proxmox3-encrypt.sh hotstorage \
+  > /mnt/pve/coldstorage/backups/hotstorage-1b.log 2>&1 &
+# watch it:
+tail -f /mnt/pve/coldstorage/backups/hotstorage-1b.log
+#+END_SRC
+
+When it finishes (=Stage 1b COMPLETE= in the log), comfyui is back and the
+session resumes. Verify with =zfs list -r hot-storage=.
+
+**Manual fallback** (if the script fails — same steps it runs):
+
+#+BEGIN_SRC sh
+ssh root@proxmox3
+qm shutdown 120 --timeout 300 || qm stop 120
+
+# incremental send of anything that changed since the 1a snapshot (separate
+# file — do NOT append two send streams into one file; receive them in turn)
+zfs snapshot -r hot-storage@pre-encrypt-1b
+zfs send -Ri hot-storage@pre-encrypt hot-storage@pre-encrypt-1b \
+  > /mnt/pve/coldstorage/backups/hot-storage-1b-incremental.zfs.send
+
+zfs destroy -r hot-storage; zpool destroy -f hot-storage
+wipefs -a /dev/nvme2n1
+
+# LUKS with a generated keyfile (mirrors warmstorage). Note: cryptsetup 2.7.5
+# has no --force for luksFormat; --batch-mode skips the overwrite confirm and
+# --key-file supplies the passphrase non-interactively.
+head -c 48 /dev/urandom | base64 > /etc/cryptsetup-keys.d/hotstorage.key
+chmod 400 /etc/cryptsetup-keys.d/hotstorage.key
+cryptsetup luksFormat --type luks2 --batch-mode /dev/nvme2n1 \
+  --key-file /etc/cryptsetup-keys.d/hotstorage.key < /dev/null
+cryptsetup open --key-file /etc/cryptsetup-keys.d/hotstorage.key /dev/nvme2n1 hotstorage
+
+echo "hotstorage UUID=$(blkid -s UUID -o value /dev/nvme2n1) /etc/cryptsetup-keys.d/hotstorage.key luks,nofail,discard" \
+  >> /etc/crypttab
+
+zpool create -o cachefile=/etc/zfs/zpool.cache -o ashift=12 \
+  -O compression=on -O atime=off -O xattr=sa -O acltype=posixacl \
+  hot-storage /dev/mapper/hotstorage
+zfs receive -F hot-storage < /mnt/pve/coldstorage/backups/hot-storage-pre-encrypt.zfs.send
+zfs receive -F hot-storage < /mnt/pve/coldstorage/backups/hot-storage-1b-incremental.zfs.send
+zfs mount -a
+qm start 120
+#+END_SRC
+
+If the receive is interrupted, =zfs receive -F= is resumable only from a new
+snapshot; safest is to re-run the full receive. Verify with
+=zfs list -r -o name,used,avail,compression hot-storage=.
+
+* Phase 2 — encrypt the OS disk  (ALL VMs down, ~2–3 h)
+
+Driven by =configs/proxmox3/proxmox3-encrypt.sh= (copied to proxmox3 as
+=/root/proxmox3-encrypt.sh=). Three modes:
+
+**0. Shut the VMs down first** (PVE does not shut guests on host reboot):
+
+#+BEGIN_SRC sh
+for id in 111 112 113 118 119 120 121; do qm shutdown $id --timeout 180; done
+#+END_SRC
+
+**1. Stage** (on the live host; optional but recommended — it lets you watch
+the ~1.5 h of I/O and confirm coldstorage has room):
+
+#+BEGIN_SRC sh
+bash /root/proxmox3-encrypt.sh stage
+#+END_SRC
+
+Writes to =/mnt/pve/coldstorage/backups/proxmox3-encrypt/=:
+=pve-root.img.gz=, one =.img= per thin LV + =lvm-inventory.tsv=, and
+=etc-pve.tar.gz=.
+
+**2. Reboot into the Proxmox installer ISO** (remote KVM → mount ISO → boot →
+choose *Debug Mode Run shell*).
+
+**3. Rebuild** (in the ISO debug shell). Three commands:
+
+#+BEGIN_SRC sh
+vgchange -ay pve
+mount /dev/pve/root /mnt
+bash /mnt/root/proxmox3-encrypt.sh rebuild
+#+END_SRC
+
+(The script re-execs itself from /tmp so it survives wiping p3. If you skipped
+=stage=, =rebuild= self-stages from the mounted old root first.) The rebuild
+generates the root keyfile, installs it on the ESP, LUKS-formats =p3= with
+it, rebuilds LVM-on-LUKS, restores the OS image and the VM disks, writes the
+=cryptroot= crypttab keyfile entry, enables GRUB cryptodisk, appends the
+=cryptomount -k= line to the ESP =grub.cfg= stub, and regenerates the
+initramfs and =grub.cfg=. No passphrase prompt anywhere. When it prints
+=REBUILD COMPLETE=, copy the new keyfile off the box (=scp
+root@proxmox3:/boot/efi/root.key /dev/shm/=) for the SOPS backup, then type
+=reboot= and detach the ISO.
+
+**4. Verify** (after the box is back up):
+
+#+BEGIN_SRC sh
+bash /root/proxmox3-encrypt.sh verify
+#+END_SRC
+
+* If the script fails — do it by hand
+
+The =rebuild= mode is a sequence of independent steps. If it dies partway,
+find the last ==== [...] === = line it printed and resume from the next one.
+All commands below run in the ISO debug shell with the old root mounted at
+=/mnt= and coldstorage at =/mnt/cold= (=mount /dev/mapper/coldstorage
+/mnt/cold=, keyfile at =/mnt/etc/cryptsetup-keys.d/coldstorage.key=).
+
+Artifacts live in =/mnt/cold/backups/proxmox3-encrypt/=.
+
+#+BEGIN_SRC sh
+# A. Generate the root keyfile, put it on the ESP, LUKS the OS partition
+#    in place (p1 untouched; p2 keeps its UUID and GRUB loader)
+umount /mnt; vgchange -an pve
+mount /dev/nvme1n1p2 /mnt/efi
+head -c 48 /dev/urandom | base64 > /mnt/efi/root.key
+chmod 400 /mnt/efi/root.key
+ESP_PARTUUID=$(blkid -s PARTUUID -o value /dev/nvme1n1p2)
+wipefs -a /dev/nvme1n1p3
+# (no --force: cryptsetup 2.7.5 lacks it; wipefs already cleared the LVM
+#  label. --batch-mode skips the overwrite confirmation, --key-file supplies
+#  the passphrase non-interactively.)
+cryptsetup luksFormat --type luks2 --batch-mode /dev/nvme1n1p3 \
+    --key-file /mnt/efi/root.key < /dev/null
+LUKS_UUID=$(blkid -s UUID -o value /dev/nvme1n1p3)
+cryptsetup open --key-file /mnt/efi/root.key /dev/nvme1n1p3 cryptroot
+
+# B. Rebuild LVM-on-LUKS
+pvcreate -ff /dev/mapper/cryptroot
+vgcreate pve /dev/mapper/cryptroot
+lvcreate -L 96G  -n root pve
+lvcreate -L 8G   -n swap pve
+lvcreate --thinpool data --poolmetadatasize 8G -l 100%FREE pve
+mkfs.ext4 -F /dev/pve/root
+mkswap /dev/pve/swap
+
+# C. Restore the OS image
+mkdir -p /mnt/newroot && mount /dev/pve/root /mnt/newroot
+gzip -dc /mnt/cold/backups/proxmox3-encrypt/pve-root.img.gz \
+  | dd of=/dev/pve/root bs=64M conv=fsync
+
+# D. Boot wiring (chroot) -- keyfile unlock, not a passphrase prompt
+mount /dev/nvme1n1p2 /mnt/newroot/boot/efi
+for m in dev dev/pts proc sys run; do mount --rbind /$m /mnt/newroot/$m; done
+echo -e "cryptroot\tUUID=$LUKS_UUID\t/dev/disk/by-partuuid/$ESP_PARTUUID/root.key\tluks" \
+    >> /mnt/newroot/etc/crypttab
+echo 'GRUB_ENABLE_CRYPTODISK=y' >> /mnt/newroot/etc/default/grub
+sed -i 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX="cryptdevice=UUID='"$LUKS_UUID"':cryptroot"|' /mnt/newroot/etc/default/grub
+# The initramfs cryptroot hook bakes /mnt/efi/root.key into the initrd, so the
+# keyfile only has to exist once (it is already on the ESP).
+chroot /mnt/newroot /bin/bash -c 'update-initramfs -u -k all; update-grub'
+# GRUB's cryptodisk can only prompt -- it cannot find a keyfile on its own.
+# Prepend an explicit cryptomount so the root is already unlocked by the time
+# the stub searches for it. (Use the hd?,gpt2 form that matches the stub's
+# existing search line; check with `ls` at the grub> prompt if unsure.)
+STUB=/mnt/newroot/boot/efi/EFI/proxmox/grub.cfg
+printf 'cryptomount -k (hd0,gpt2)/root.key -u %s\n' "$LUKS_UUID" \
+    | cat - "$STUB" > "$STUB.new" && mv "$STUB.new" "$STUB"
+
+# E. Restore VM disks (for each line of lvm-inventory.tsv: name<TAB>bytes)
+while IFS=$'\t' read -r name sz; do
+  lvcreate --virtualsize "${sz}b" --thinpool data --name "$name" pve
+  dd if=/mnt/cold/backups/proxmox3-encrypt/lvm/$name.img of=/dev/pve/$name bs=1M conv=fsync
+done < /mnt/cold/backups/proxmox3-encrypt/lvm-inventory.tsv
+
+# F. Unmount and reboot
+for m in run sys proc dev/pts dev; do umount /mnt/newroot/$m; done
+umount /mnt/newroot/boot/efi; umount /mnt/newroot
+reboot
+#+END_SRC
+
+* Key management — where every key lives, and the SOPS backup
+
+All four LUKS volumes unlock by keyfile in the first pass:
+
+| volume       | keyfile location                                  | unlock path                                             |
+|--------------+---------------------------------------------------+---------------------------------------------------------|
+| root (p3)    | =/root.key= on the unencrypted ESP =p2=            | ESP-stub =cryptomount -k= for GRUB; baked into the initrd for systemd |
+| coldstorage  | =/etc/cryptsetup-keys.d/coldstorage.key= (on root) | =systemd-cryptsetup= after root is up                    |
+| warmstorage  | =/etc/cryptsetup-keys.d/warmstorage.key= (on root) | =systemd-cryptsetup= after root is up                    |
+| hotstorage   | =/etc/cryptsetup-keys.d/hotstorage.key= (on root)  | =systemd-cryptsetup= after root is up                    |
+
+The root keyfile is the only one that must survive independently of the
+encrypted root — it is on the ESP, and it is *also* backed up to
+=secrets/hosts/agents/proxmox3-luks-keyfiles.yaml= (SOPS, encrypted to the
+operator PGP key + the agents age key, committed to git). The other three
+keyfiles live on the encrypted root, so they are only reachable once the
+root is up — but they are backed up to the same SOPS file anyway, which is
+what makes recovery possible from a desktop alone: agents itself is a VM on
+proxmox3 (vm-121), so a backup stored only there would die with the OS disk.
+
+**Backup workflow** (repeat after every keyfile rotation):
+
+#+BEGIN_SRC sh
+# 1. copy the live keyfiles somewhere readable (never echo their contents)
+scp root@proxmox3:/etc/cryptsetup-keys.d/coldstorage.key /dev/shm/
+scp root@proxmox3:/etc/cryptsetup-keys.d/warmstorage.key /dev/shm/
+scp root@proxmox3:/etc/cryptsetup-keys.d/hotstorage.key  /dev/shm/
+scp root@proxmox3:/boot/efi/root.key                     /dev/shm/root.key
+
+# 2. add/refresh base64 values in the plaintext, then encrypt
+sops secrets/hosts/agents/proxmox3-luks-keyfiles.yaml
+
+# 3. verify byte-exactness (count recipients, never print key material)
+grep -c '5FFB7006A36B0AEDE8D08E3753B1E002546A642A' \
+    secrets/hosts/agents/proxmox3-luks-keyfiles.yaml   # expect 1
+grep -c 'age1ytrm8ea' secrets/hosts/agents/proxmox3-luks-keyfiles.yaml  # expect 1
+sops -d --extract '["coldstorage"]' \
+    secrets/hosts/agents/proxmox3-luks-keyfiles.yaml | base64 -d | sha256sum
+# ...repeat per keyfile; compare against `ssh root@proxmox3 sha256sum ...`
+
+# 4. commit + push; pull on a desktop and re-verify there
+#+END_SRC
+
+The coldstorage + warmstorage backups are already in place and verified
+byte-exact from nyarlothotep (commit =4043dfc=). =hotstorage= and =root=
+are added right after 1b and Phase 2 create them.
+
+**Rotation (the final task, once the unattended boot is proven).**
+
+1. Generate fresh keyfiles for all four volumes.
+2. Add each as a *second* LUKS keyslot (=cryptsetup luksAddKey=) before
+   removing the old one, so a bad rotation cannot lock you out.
+3. Point =/etc/crypttab= (and the ESP stub's =cryptomount -k= path for the
+   root) at the new keyfiles; =update-initramfs= so the baked copy follows.
+4. Remove the old keyslots (=cryptsetup luksKillSlot=).
+5. At rotation time the root may move to a manual passphrase: replace the
+   stub's =cryptomount -k ... -u <uuid>= line with a plain =cryptomount -u
+   <uuid>= (GRUB then prompts), drop the keyfile from the root's crypttab
+   entry (=none=), and re-run =update-initramfs= + =update-grub=.
+6. Also take a LUKS header backup of the root while you are at it
+   (=cryptsetup luksHeaderBackup /dev/nvme1n1p3 --header-backup-file
+   /mnt/pve/coldstorage/backups/proxmox3-nvme1p3-header.img=) — a corrupted
+   header is the one failure a keyfile backup alone does not cover.
+
+* GRUB rescue (if the box does not boot after the reboot)
+
+If you land at a =grub rescueshell= or the machine halts at GRUB, the ESP
+stub edit is the first thing to suspect:
+
+1. At the GRUB prompt, unlock the root by hand with the ESP keyfile:
+   #+BEGIN_SRC
+   grub> ls                      # find the ESP: look for the vfat partition
+   grub> cat (hd0,gpt2)/root.key # should print the keyfile (confirms the path)
+   grub> cryptomount -k (hd0,gpt2)/root.key -u <p3-luks-uuid>
+   grub> ls (cryptroot,lvmid/<vg-uuid>)
+   #+END_SRC
+   then boot the normal entry, or:
+   #+BEGIN_SRC
+   grub> linux (cryptroot)/boot/vmlinuz-6.17.2-1-pve root=/dev/mapper/pve-root ro cryptdevice=UUID=<p3-luks-uuid>:cryptroot intel_iommu=on iommu=pt
+   grub> initrd (cryptroot)/boot/initrd.img-6.17.2-1-pve
+   grub> boot
+   #+END_SRC
+   If =cat= shows the keyfile but =cryptomount= fails, the =-u= UUID or the
+   =(hd?,gpt2)= device form is wrong — try the other =hd?= / =gpt2= forms.
+2. If the initramfs drops to a shell, run =exit= to continue (its baked-in
+   keyfile copy should still unlock the root). Once booted, re-check
+   =/etc/crypttab=, the ESP stub and =/etc/default/grub=, then re-run
+   =update-grub=.
+3. Last resort: boot the ISO again, redo section "If the script fails" from
+   step D onward (the LUKS + LVM + OS image are usually already fine; only
+   the boot wiring needs fixing).
+
+* Rollback
+
+- The old root is gone once p3 is LUKS-formatted, but everything is on
+  coldstorage: =pve-root.img.gz=, the thin-LV =.img= files, =etc-pve.tar.gz=,
+  and the hot-storage =zfs send=. To revert, rebuild p3 as plain LVM and
+  restore from the same artifacts (drop the =cryptroot= crypttab line, the
+  =cryptdevice= cmdline and the ESP stub's =cryptomount= line). The SOPS
+  keyfile backup is what lets you get back in if the ESP keyfile is ever
+  lost — it is independent of proxmox3 entirely.
+- If only hot-storage (1b) went wrong, the =zfs send= stream on coldstorage is
+  untouched; re-receive it onto a fresh pool.
+
+* Open items / follow-ups
+
+- =proxmox3= is not a Guix-managed host (it is stock PVE), so none of this is
+  in =peteches/systems/=. If it ever moves under Guix/systemd, the crypttab +
+  keyfile layout above is what a =peteches= service would need to reproduce.
+- Consider adding a =zpool export/import= on boot for hot-storage if the pool
+  does not import automatically after the LUKS recreate (the
+  =cachefile=/etc/zfs/zpool.cache= + =zfs-import-cache= service should handle
+  it, but verify after 1b).
