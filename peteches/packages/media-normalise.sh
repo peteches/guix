@@ -27,6 +27,25 @@
 #   mux     MP4 with +faststart, so Jellyfin direct-plays it instead of running
 #           ffmpeg at all — the fragmented-MP4 HLS path that remux forces is what
 #           made the LG browser player tear down every ~23s.
+#   sar     square pixels only.  The WebOS client direct-plays anamorphic video
+#           (SAR != 1:1) only through that same fMP4 remux path, and on this
+#           library's HDTV captures — whose capture pipeline leaves small
+#           anamorphic artifacts behind (931:960, 479:480, 449:480 …) — that path
+#           plays the audio and freezes the picture (measured on Hannibal
+#           S01E13; jellyfin-webos#338).  Any SAR within SAR_FIX_TOLERANCE % of
+#           1:1 is therefore forced to square: in the bitstream via
+#           h264_metadata/hevc_metadata, AND in the container — the MP4 muxer
+#           copies the DEMUXER's SAR into the pasp box, so its two u32s are
+#           patched in place (stripping the box would shift every chunk offset
+#           behind it; re-encoding with setsar would break the never-re-encode
+#           rule).  SARs beyond the tolerance are genuine anamorphic content (a
+#           4:3 DVD stretched to 16:9): squashing those would distort the
+#           picture, so they are left alone and named in the log.  Nothing else
+#           about the captures needs repair — a plain MP4 remux of them emits
+#           zero "out of range" clamps, the timestamp damage being specific to
+#           Jellyfin's -copyts fMP4 HLS remux — so square pixels is the whole
+#           fix (measured on S01E13 before its patched copy went into the
+#           library, and confirmed by the user watching it on the TV).
 #   disc    a Blu-ray .iso/.img is not a container: ffprobe on the raw file answers
 #           "Invalid data found when processing input", and forcing -f mpegts gives
 #           garbage ("max resync size reached"), because a disc is a playback chain —
@@ -112,6 +131,16 @@ source "$CONF"
 # operator who does want to tune it can drop MAX_AUDIO_TRACKS= into a host's config or its mcron
 # environment and it takes effect with no new field, no service change and no re-pin.
 : "${MAX_AUDIO_TRACKS:=4}"
+# How far from square a sample aspect ratio may be and still count as a capture
+# artifact rather than a genuine geometry choice.  This library's anamorphic HDTV
+# captures sit at 0.1–7 % (931:960, 479:480, 449:480 …); genuine anamorphic disc
+# content (4:3 stretched to 16:9, anamorphic laserdisc rips) starts around 11 %
+# and runs to 45 %.  10 % splits the two populations with room on both sides, and
+# every artifact in the library lands under it.  Same escape hatch as
+# MAX_AUDIO_TRACKS above: the config file is sourced before this default, so an
+# operator who wants a different line can drop SAR_FIX_TOLERANCE= into it with no
+# new service field and no fleet redeploy.
+: "${SAR_FIX_TOLERANCE:=10}"
 # Which subtitle languages become sidecar files (space/comma separated, three-letter
 # tags).  Empty means every text subtitle track — true to the intent but ruinous on
 # this library's Blu-ray rips, which carry up to 38 of them.  Set it in the config.
@@ -320,7 +349,7 @@ probe_facts() {  # file (or resolved media input) -> one line of key=value facts
   # Blu-ray MPEG-TS is not something ffmpeg can read here, so it must never become kept audio.
   local kind=file; case $1 in bluray://*) kind=disc ;; esac
   $FP -v error \
-      -show_entries stream=codec_type,codec_name,profile,pix_fmt,color_transfer,height,channels,duration,start_time \
+      -show_entries stream=codec_type,codec_name,profile,pix_fmt,color_transfer,height,channels,duration,start_time,sample_aspect_ratio \
       -show_entries stream_tags=language -show_entries format=format_name,duration \
       -of json "${SRC_OPTS[@]}" "$1" 2>/dev/null |
   jq -r --arg allow "${SUB_LANGS:-}" --arg disc "$kind" '
@@ -401,6 +430,12 @@ probe_facts() {  # file (or resolved media input) -> one line of key=value facts
        # spaces would break the token parser below, so profile stays underscored
        "vprofile=\(($v.profile // "-") | gsub(" "; "_"))",
        "vpix=\($v.pix_fmt // "-")", "vtrc=\($v.color_transfer // "unknown")",
+       # sample_aspect_ratio: "931:960"-shaped, or "N/A" when neither the container
+       # nor the bitstream says anything; "-" when unmeasured, like every fact.
+       # check_sar reads this — the WebOS client direct-plays square-pixel video
+       # only, so an anamorphic SAR is what sends a file down the fMP4 remux path
+       # that freezes the TV.
+       "vsar=\(if ($v.sample_aspect_ratio // "N/A") == "N/A" then "-" else ($v.sample_aspect_ratio | tostring) end)",
        "video_n=\($vid | length)",
        "audio_n=\($a | length)",
        "audio_codecs=\([$a[] | .codec_name] | join(","))",
@@ -478,6 +513,40 @@ check_subs() {  # nothing embedded: subtitles live as sidecar .srt files instead
   facts "$1"
   [[ $(fact sub_n) == 0 ]]
 }
+
+# ── SAR (sample aspect ratio) ───────────────────────────────────────────────
+# The WebOS client direct-plays square-pixel video only; an anamorphic SAR sends
+# the file down the fMP4 remux path that freezes this TV (audio plays, picture
+# stalls — measured on Hannibal S01E13, jellyfin-webos#338).  sar_anamorphic()
+# means "present and not 1:1"; 0:1 is a degenerate "no aspect information"
+# value, not a stretch, so it counts as square.  sar_within_tolerance() decides
+# whether forcing 1:1 is a geometry correction (a capture artifact, a few % off
+# square — the picture gets slightly wider/narrower and nobody can tell) or a
+# distortion (genuine anamorphic disc content, far off square — a 4:3 DVD
+# stretched to 16:9 would visibly squash).  Only the former is forced; see the
+# sar note in the header for why the container's pasp box needs patching too.
+sar_anamorphic() {  # "931:960" -> 0 when the SAR is present and not square
+  case ${1:-} in ''|'-'|'1:1'|'0:1') return 1 ;; *) return 0 ;; esac
+}
+sar_within_tolerance() {  # "h:v" -> 0 when the stretch is within SAR_FIX_TOLERANCE percent
+  [[ ${1:-} =~ ^([0-9]+):([0-9]+)$ ]] || return 1
+  awk -v h="${BASH_REMATCH[1]}" -v v="${BASH_REMATCH[2]}" -v t="${SAR_FIX_TOLERANCE:-10}" \
+      'BEGIN { if (h + 0 == 0) exit 1
+               d = v / h; if (d < 1) d = 1 / d
+               exit (d - 1) * 100 <= t + 1e-9 ? 0 : 1 }'
+}
+sar_stretch_pct() {  # "h:v" -> |v/h - 1| in percent: how much the picture's width moves
+  awk -v s="${1:-}" 'BEGIN { split(s, p, ":")
+               if (p[1] + 0 > 0) { d = p[2] / p[1] - 1; if (d < 0) d = -d
+                                   printf "%.1f", 100 * d } }'
+}
+check_sar() {  # square-pixel video, or anamorphic beyond the fix tolerance (left alone)
+  facts "$1"
+  local s; s=$(fact vsar)
+  sar_anamorphic "$s" || return 0          # square (or no aspect info): conforming
+  sar_within_tolerance "$s" && return 1    # fixable capture artifact: NOT conforming
+  return 0                                 # beyond tolerance: genuine content, left alone
+}
 # The single place that knows the whole house definition.  conforming() uses it
 # silently; verify() logs every reason it reports.
 conformity_failures() {  # file -> one reason per line; empty output means conforming
@@ -486,6 +555,7 @@ conformity_failures() {  # file -> one reason per line; empty output means confo
   check_video "$f"   || out+=("video not directly playable (tracks=$(fact video_n) codec=$(fact vcodec) profile=$(fact vprofile))")
   check_audio "$f"   || out+=("audio not wholly WebOS-decodable (codecs=$(fact audio_codecs) decodable_idx=$(fact audio_ok_idx) undecodable=$([[ -z $(fact audio_bad_n) ]] && echo 0 || fact audio_bad_n)/$(fact audio_n))")
   check_subs "$f"    || out+=("$(fact sub_n) embedded subtitle stream(s): text ones belong in sidecar .srt files, bitmap ones are dropped (text=$(fact sub_text_n) bitmap=$(fact sub_bitmap_n))")
+  check_sar "$f"     || out+=("anamorphic video SAR $(fact vsar) within ${SAR_FIX_TOLERANCE:-10}% of square: forced to 1:1 so the WebOS client direct-plays it instead of taking the fMP4 remux path that freezes this TV (a capture artifact, not a geometry choice)")
   if (( ${#out[@]} )); then printf '%s\n' "${out[@]}"; fi
   return 0
 }
@@ -694,9 +764,72 @@ log_audio_plan() {  # src -> plan lines in the log (never stdout-only: log() doe
   return 0
 }
 
+# The MP4 muxer writes the pasp box from the DEMUXER's sample aspect ratio, not
+# from the bitstream the h264_metadata/hevc_metadata bsf just rewrote — so a
+# stream-copied rewrite would still carry the source's anamorphic SAR in its
+# container even with a square-pixel SPS, and Jellyfin reads the container
+# (ffprobe's sample_aspect_ratio answers with the pasp value when one is
+# present; that is the value the WebOS client's device profile is built from).
+# Patching the box's two u32s in place is the only fix that costs nothing:
+# stripping the box would shift every chunk offset behind it, and re-encoding
+# with setsar would break the never-re-encode rule.  The box is found by its
+# exact 16-byte shape — size 0x10, type "pasp", the source's own h/v — so a
+# coincidental "pasp" inside mdat data cannot match, and the search is bounded
+# to the first 64 MiB because +faststart puts the whole moov (and with it the
+# file's only pasp: run_mux maps exactly one video track) at the front.
+patch_pasp() {  # dst-file sar ("h:v") -> 0 when patched, or when there was nothing to patch
+  local f=$1 sar=$2 h v off pat
+  [[ $sar =~ ^([0-9]+):([0-9]+)$ ]] || return 0
+  h=${BASH_REMATCH[1]}; v=${BASH_REMATCH[2]}
+  # \xHH escape text, not raw NUL bytes: a pattern carrying embedded NULs is
+  # truncated when it crosses an argv boundary, but grep -P interprets these
+  # escapes itself (measured on the target: GNU grep 3.11).
+  pat=$(printf '%08x%08x' "$h" "$v" | sed 's/../\\x&/g')
+  # LC_ALL=C is load-bearing, not decoration.  Under a UTF-8 locale grep -P
+  # reads \xDF as the CHARACTER U+00DF and matches its two-byte UTF-8 encoding,
+  # so any SAR component >= 0x80 (479=0x1DF, 931=0x3A3, 959=0x3BF …) silently
+  # fails to match the raw byte and the search falls through to the warning
+  # path.  In the C locale \xDF is the byte 0xDF and the match is exact.
+  # Measured on S01E07's rewrite: the exact 479:480 pattern matched 0 times
+  # under UTF-8 and 1 time under LC_ALL=C, same file, same bytes.
+  off=$(head -c 67108864 "$f" | LC_ALL=C grep -aboP "\\x00\\x00\\x00\\x10pasp${pat}" | head -1 | cut -d: -f1) || true
+  if [[ -z ${off:-} ]]; then
+    # No pasp carrying the source's values.  Either the source's SAR lived only
+    # in its bitstream (no container box existed to copy, and the bsf already
+    # fixed what players read) or the muxer wrote something unexpected — check
+    # for any pasp before concluding there is nothing to do.
+    off=$(head -c 67108864 "$f" | LC_ALL=C grep -aboP '\x00\x00\x00\x10pasp' | head -1 | cut -d: -f1) || true
+    if [[ -z ${off:-} ]]; then
+      log "  pasp: no pasp box in the rewrite's moov — the bitstream SAR fix is all players read, nothing to patch"
+      return 0
+    fi
+    log "  pasp: found a pasp box whose values are not the source's SAR ($sar) — patching it to 1:1 anyway"
+  fi
+  printf '\x00\x00\x00\x01\x00\x00\x00\x01' \
+    | dd of="$f" bs=1 seek=$(( off + 8 )) count=8 conv=notrunc status=none
+  log "  pasp: patched $(basename "$f") at byte $(( off + 8 )): SAR $sar -> 1:1 in the container"
+  return 0
+}
+
 remux() {  # src dst
-  local src=$1 dst=$2 rc dt l dropped dmode try errf t0
+  local src=$1 dst=$2 rc dt l dropped dmode try errf t0 vsar sar_fix=0 sar_bsf=()
   facts "$src"; kept_streams; build_kept_opts; log_audio_plan "$src"
+  # SAR fix state.  The WebOS client direct-plays square-pixel video only, so an
+  # anamorphic source within the fix tolerance gets 1:1 forced in the bitstream,
+  # and patch_pasp() then patches the container box the muxer copied (see
+  # patch_pasp).  Only the copy path gets this: the re-encode fallback is for
+  # codecs MP4 will not carry at all, and those go through the encoder's own SAR
+  # handling.  A file whose SAR is beyond tolerance is genuine anamorphic content
+  # and is not rewritten for SAR at all (check_sar keeps it conforming).
+  vsar=$(fact vsar)
+  if video_copyable && sar_anamorphic "$vsar" && sar_within_tolerance "$vsar"; then
+    sar_fix=1
+    case $(fact vcodec) in
+      h264) sar_bsf=(-bsf:v "h264_metadata=sample_aspect_ratio=1/1") ;;
+      hevc) sar_bsf=(-bsf:v "hevc_metadata=sample_aspect_ratio=1/1") ;;
+    esac
+    log "sar: $(basename "$src") video is anamorphic $vsar — forcing 1:1 so this file direct-plays on the WebOS client instead of taking the fMP4 remux path that freezes the TV; the picture's width shifts by $(sar_stretch_pct "$vsar")% (capture artifact, not a geometry choice)"
+  fi
   # ffmpeg notices some audio streams only when it tries to WRITE the output header, which means one
   # unmappable track aborted rewrites that had already spent minutes reading the file: Ghostbusters -
   # Frozen Empire (2024) lost its whole 86 GB rewrite over a single kept mp3 candidate.  A failure
@@ -709,7 +842,7 @@ remux() {  # src dst
     rc=0; t0=$SECONDS
     errf=$(mktemp "${TMPDIR:-/tmp}/media-normalise-mux.XXXXXX") || return 1
     if video_copyable; then
-      run_mux "$src" "$dst" "${KEPT_MAPS[@]}" -c:v copy "${KEEP_AOPTS[@]}" 2>"$errf" || rc=$?
+      run_mux "$src" "$dst" "${KEPT_MAPS[@]}" -c:v copy "${sar_bsf[@]}" "${KEEP_AOPTS[@]}" 2>"$errf" || rc=$?
     else
       # Rare: DivX/Xvid/MPEG-1/… that MP4 will not carry.  Re-encode, and let ffmpeg
       # pass the source colour metadata through with no -color_* flags of ours:
@@ -725,7 +858,14 @@ remux() {  # src dst
     dt=$(( SECONDS - t0 ))
     # ffmpeg's own words are the evidence, so they reach the log whichever way the attempt went.
     while IFS= read -r l; do { [[ -z $l ]] || log "  ffmpeg: $l"; }; done <"$errf"
-    if (( rc == 0 )); then rm -f -- "$errf"; return 0; fi
+    if (( rc == 0 )); then
+      if (( sar_fix )); then
+        patch_pasp "$dst" "$vsar" || {
+          log "sar: pasp patch failed on $(basename "$dst") — the rewrite is rejected rather than landed still anamorphic"
+          rm -f -- "$dst" "$errf"; return 1; }
+      fi
+      rm -f -- "$errf"; return 0
+    fi
     rm -f -- "$dst"          # a failed attempt leaves a truncated file, not a rewrite worth keeping
     if (( dt > MUX_SETUP_WINDOW )) || ! grep -qiE 'could not write header|error while opening encoder|opening of an output stream failed|not supported by the ac3 encoder|sample rate not set' "$errf"; then
       log "mux: giving up (exit $rc after ${dt}s) — a failure this late, or one that never names a stream, is not something dropping an audio track can fix"
@@ -1589,7 +1729,7 @@ import_item() {  # app staged-file staging-dir original -> 0 once the rewrite is
 
 # ── per-file driver ─────────────────────────────────────────────────────────
 process_file() {
-  local src=$1 app dir stem base staged tag discrc mate landed lmid lid
+  local src=$1 app dir stem base staged tag discrc mate landed lmid lid vsar
   app=$(route "$src"); [[ $app == none ]] && return 0
   N_SEEN=$(( N_SEEN + 1 ))
   SRC_CURRENT=$src           # set before any branch: verify() always has a reference
@@ -1675,7 +1815,20 @@ process_file() {
       N_UNREADABLE=$(( N_UNREADABLE + 1 )); return 0
     fi
   fi
-  if conforming "$src"; then log "skip (conforming): $src"; N_SKIP=$(( N_SKIP + 1 )); return 0; fi
+  if conforming "$src"; then
+    log "skip (conforming): $src"
+    # An anamorphic SAR beyond the fix tolerance is genuine content geometry (a
+    # 4:3 DVD stretched to 16:9, say): squashing it to square pixels would
+    # distort the picture, so it stays as it is — but it is said, because it is
+    # the one kind of file this tool now recognises and deliberately does not
+    # fix.  verify() would reject a rewrite of it anyway (the staged copy would
+    # still read anamorphic), so the skip is the only honest outcome.
+    vsar=$(fact vsar)
+    if sar_anamorphic "$vsar" && ! sar_within_tolerance "$vsar";
+    then log "  note: video SAR $vsar is anamorphic beyond the ${SAR_FIX_TOLERANCE:-10}% fix tolerance — genuine anamorphic content, left alone (forcing 1:1 would distort the picture)"
+    fi
+    N_SKIP=$(( N_SKIP + 1 )); return 0
+  fi
   # From here this item is WORK, so its SOURCE bytes count against the run's budget.  Charged before
   # the dry-run branch on purpose: a rehearsal must spend the budget exactly like an apply does, or a
   # bounded dry run proves nothing about the nightly it is rehearsing.

@@ -48,9 +48,12 @@
 #                        (as of 2026-11-17 EVERY source audio track up to MAX_AUDIO_TRACKS is kept as its own stream: decodable ones
 #                        decodable ones copied, the rest each re-encoded as its own AC-3 carrying its own tag) are
 # dropped), only WebOS-decodable audio (TrueHD/DTS/FLAC dropped, or one AC-3 mix
-# when nothing decodable exists), and NO embedded subtitles — text subs become
-# sidecar <stem>.<lang>.srt files beside the video, bitmap subs are gone.  Read
-# media-normalise.sh's header before applying.
+# when nothing decodable exists), NO embedded subtitles — text subs become
+# sidecar <stem>.<lang>.srt files beside the video, bitmap subs are gone — and
+# square pixels only: anamorphic video within SAR_FIX_TOLERANCE % of 1:1 is
+# forced to square (bitstream AND container), because the WebOS client
+# direct-plays anamorphic video only through the fMP4 remux path that freezes
+# this TV.  Read media-normalise.sh's header before applying.
 #
 # Run from the repo root.  Needs ssh + passwordless sudo on the target, and a
 # guix daemon there for the package build.  No secret ever crosses ssh: only key
@@ -425,10 +428,11 @@ main() {
     # unquoted shell text, where a trailing backslash IS a continuation and never reaches the regex.
     # The || true matters for the same reason: with pipefail, a folder that produces no marker line
     # makes grep exit 1 (not an error), which as a bare assignment would abort main under set -e.
-    verdict=$(grep -m14 -E \
+    verdict=$(grep -m16 -E \
         -e 'import: ok' -e 'rewrite needed' -e 'skip \(conforming\)' \
         -e 'skip \(unsupported container\)' -e 'skip \(ambiguous disc titles\)' \
         -e 'selected playlist' -e '^ *candidate:' -e 'why:' -e '^WARNING' -e 'warning:' \
+        -e '^ *sar:' -e '^ *pasp:' -e '^ *note:' \
         -e 'budget:' -e 'summary:' \
         "$tmp" | sed "s|^|  · |") || true
     [[ -n $verdict ]] || printf '  · no marker lines (folder has nothing to do?)\n' >&2
@@ -442,7 +446,8 @@ main() {
              'subtitles: wrote' 'subtitle:' 'subtitle: placed' 'import: ok' \
              'verify FAILED' 'rewrite FAILED' 'import FAILED' \
              'registered as file' 'warning: tolerated duration drift' \
-             'skip (unsupported container)' 'skip (ambiguous disc titles)' 'selected playlist'; do
+             'skip (unsupported container)' 'skip (ambiguous disc titles)' 'selected playlist' \
+             'sar:' 'pasp:' 'note: video SAR'; do
     c=$(grep -c -F -- "$pat" "$LOCAL_LOG" 2>/dev/null || true)
     printf '%-26s %s\n' "$pat" "${c:-0}" >&2
   done
