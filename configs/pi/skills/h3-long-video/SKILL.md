@@ -18,6 +18,22 @@ three-window take plus blend in ~10 minutes with no browser and no file staging.
 
 ComfyUI base URL: `https://comfyui.ts.peteches.co.uk` (override with `COMFY_URL`).
 
+## Upstream references (vendored, no network needed)
+
+`references/README.md` indexes what is cached here; the prompt format this skill emits is MiniMax's
+own, and the authoritative guides are vendored from
+`https://huggingface.co/MiniMaxAI/MiniMax-H3/tree/main/docs`:
+
+- `references/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md` — the **ref guide**, cited by section below.
+  §2 the `<Subject/Picture/Video/Audio N>` labels, §4.1/§4.2 the fixed `retention_analysis` markers,
+  §5.2–§5.4 reference-mode shot format and dialogue, §7 a complete worked example.
+- `references/VIDEO_PROMPT_WRITING_GUIDE_base_en.md` — the base T2VA/I2VA/FL2VA/L2VA guide the ref
+  guide defers to for shot, camera-motion, speaker and on-screen-text format.
+- `references/lora-index.md` — unrelated repo (Sentinel7/h3, the LoRA archive), see step 1.
+
+Consult the ref guide before writing an unusual prompt — a second character, a reference *video*, a
+copied rather than referenced voice, or speech — rather than extrapolating from the template above.
+
 ## Procedure
 
 1. **Choose LoRAs.** Read `references/lora-index.md` (a cached copy of the server's
@@ -93,6 +109,64 @@ ComfyUI base URL: `https://comfyui.ts.peteches.co.uk` (override with `COMFY_URL`
    silently overwrite each other — give them distinct names. `/object_info`'s cached option list for
    `LoadAudio` stays stale after an upload; validation at `/prompt` time re-reads the directory, so
    a stale list does not mean the file is unusable.
+
+   **Prompts must declare the audio.** An `--ref-audioN` clip does nothing unless the prompt declares
+   it: add an `<Audio N>` line in `subject_definitions` (`<Audio 1> is the voice-timbre reference for
+   <Subject 1> (S1)`), a `<Audio N>: reference` (or `fully_copy`/`partially_copy`) line in
+   `retention_analysis`, and cite `<Audio N>` at the shot where the voice is heard. When any audio
+   reference is passed, the `summary` prefix must carry the audio task type too —
+   `[reference generation + audio reference]` when the signal is referenced, `[reference generation +
+   audio reuse]` when it is copied — not a bare `[reference generation]`. An audio reference with no
+   `<d>` line in its window comes back mumbling, not silent: give every window a line or drop the
+   reference on that take. On word-matching: an identical-words clip is a supported mode, not a
+   hazard (ref guide §4.2 `reference` covers "dialogue content"; §5.4 makes reperformance preserve
+   the source's exact words; verified 2026-12-29 on a Lilisara take; `references/` carries both
+   guides). What matters is declaring the role to match the intent — `reference` for timbre/delivery on a new voice, `fully_copy`/`partially_copy`
+   for the recorded voice itself — and writing delivery direction outside the `<d>` tags. The
+   deliberately-boring one-clip-one-job timbre reference (clip not containing the target words) is
+   still the safest default; it is no longer a hard requirement.
+
+   **Reference videos use `--ref-video1..3`** (max 3), wired as `<Video N>` on every window, frames
+   only. The value is a filename already in the server's input directory — upload it the same way as
+   reference audio (`curl -F "image=@clip.mp4" -F "overwrite=true" $COMFY_URL/upload/image`; the
+   route accepts any file, it just stores it). The script resamples to 24 fps and caps at 362 frames
+   (~15 s), the node's trained range. Per-window videos (and their soundtracks) need `--refs` below.
+
+   **Per-window references use `--refs FILE`** (replaces `--ref`/`--ref2`/`--ref-audioN`/
+   `--ref-videoN`; passing both is an error). A JSON array with one entry per window:
+
+   ```json
+   [
+     {"images": ["char1.png", "char2.png"], "audios": ["voice1.flac"],
+      "videos": ["motion-ref.mp4"]},
+     {"images": ["char1.png", "char2.png"], "audios": ["voice1.flac"]},
+     {"images": ["char1.png"],
+      "videos": [{"file": "edit-source.mp4", "audio": "soundtrack.wav"}]}
+   ]
+   ```
+
+   Each entry's images are wired as `<Picture 1..N>`, audios as `<Audio 1..M>` and videos as
+   `<Video 1..K>` on **that window's** ReferenceToVideo node only, so a character absent from a clip
+   gets no reference there (and cannot bleed into it). Image values are local paths, deduped across
+   windows (one LoadImage node per unique image); audio and video values are uploaded filenames
+   exactly as for `--ref-audioN` (a video's `"audio"` key names its soundtrack, uploaded the same
+   way). Two consequences
+   for prompt writing: ordinals are **1-based per window**, so each window's prompt must count only
+   the references actually wired to it (in the example above, window 3's char1 is `<Picture 1>` and
+   char2 is described from memory or omitted entirely), and the audio rules above (declare `<Audio N>`
+   in every window that has one) apply per wired window — a window with no audio reference needs no
+   `<d>` line. Max 10 images, 3 audios and 3 videos per window.
+
+   **Video references in prompts** (ref guide §2.3, §2.5, §3): `<Video N>` is for whole-video
+   relationships — an edit source (`[video editing + …]`, summary opens with "The target video is an
+   edited version of <Video 1>."), a continuation starting point (`[video continuation + …]`), or
+   temporal/motion structure (then the summary stays `[reference generation + …]`). A person or
+   action taken *from* the video is a `<Subject N>` whose definition cites `<Video N>`. The node
+   presents references in fixed order — images, then each video's soundtrack `<Audio j>` immediately
+   before its `<Video k>`, then standalone audio — so a video soundtrack's `<Audio>` ordinal comes
+   **before** any standalone audio's in the same window; count accordingly. Declare the video's
+   relationship markers in `retention_analysis` (`fully_preserved` / `partially_preserved` /
+   `attribute_transfer` / `weak_reference`) like any other reference.
 
    The script approves
    windows until all of them exist, blends, and writes the mp4. It prints the server-side status after

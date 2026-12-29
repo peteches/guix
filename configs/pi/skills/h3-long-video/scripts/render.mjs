@@ -26,11 +26,37 @@
 //   --ref2 PATH          second reference image, wired as <Picture 2> on every
 //                       ReferenceToVideo node (the node's ref_images input autogrows;
 //                       ordinals in prompts are 1-based per type, so --ref is Picture 1)
+//   --refs FILE          per-window reference manifest; replaces --ref/--ref2/--ref-audioN.
+//                       JSON array with one entry per window (same count as --prompts):
+//                         [
+//                           { "images": ["char1.png", "char2.png"], "audios": ["voice1.flac"] },
+//                           { "images": ["char1.png", "char2.png"], "audios": ["voice1.flac"] },
+//                           { "images": ["char1.png"],               "audios": ["voice1.flac"] }
+//                         ]
+//                       Each window's images are wired as <Picture 1..N> and audios as
+//                       <Audio 1..M> on THAT window's ReferenceToVideo node only, so a
+//                       character absent from a clip gets no reference there and the
+//                       window's prompt must use its own 1-based ordinals. Image values
+//                       are local paths (deduped by resolved path — one LoadImage node
+//                       per unique image); audio values are filenames already uploaded
+//                       to the server's input directory, as for --ref-audioN. At most 10
+//                       images and 3 audios per window.
+//                       Videos: "videos": ["clip.mp4"] wires the clip's frames as <Video 1> on
+//                       that window only (uploaded to the server's input directory first, as for
+//                       audio; resampled to 24 fps, capped at 362 frames ~15 s). To reuse the
+//                       clip's sound, give its soundtrack as an object: {"file": "clip.mp4",
+//                       "audio": "soundtrack.wav"} — the audio is a separate uploaded filename
+//                       wired as the video's paired soundtrack and takes its own <Audio N>
+//                       ordinal, emitted BEFORE <Video N>. At most 3 videos per window.
 //   --width N           generation width, --height N the height. Both required together and both
 //                       multiples of 32. Every shipped template hard-codes 480x864 (portrait) on
 //                       each ReferenceToVideo node, which is the model's stock shape rather than a
 //                       choice: the node's own default is 1344x768 and it accepts any multiple of 32
 //                       up to 16384, so this is the only way to get landscape or 768p output.
+//   --ref-video1..3     reference video, max 3, wired onto every window as <Video N> (frames
+//                       only; no soundtrack). A filename already in the server's input directory,
+//                       resampled to 24 fps and capped at 362 frames (~15 s). For a soundtrack use
+//                       the per-window --refs manifest ("audio" key).
 //   --ref-audio1..3     standalone reference audio for voice timbre, max 3, wired onto every window
 //                       as <Audio N>. The value is a filename already in the server's input
 //                       directory, not a local path: POST the file to /upload/image first (the
@@ -97,9 +123,15 @@ const PROMPTS_FILE = flag('prompts', '');
 const LORAS_FILE = flag('loras', '');
 const REF = flag('ref', '');
 const REF2 = flag('ref2', '');
+// Per-window reference manifest (see --refs in the header). Replaces --ref/--ref2/--ref-audioN
+// when given: each window's ReferenceToVideo node gets only the references listed for it.
+const REFS_FILE = flag('refs', '');
 // Standalone reference audio (voice timbre), as a filename already uploaded to
 // ComfyUI's /upload/audio endpoint. Repeatable via --ref-audio1/2/3 (max 3).
 const REF_AUDIOS = [flag('ref-audio1', ''), flag('ref-audio2', ''), flag('ref-audio3', '')].filter(Boolean);
+// Reference videos (frames only, as for --ref-audioN: uploaded filenames). Repeatable via
+// --ref-video1/2/3 (max 3); wired onto every window. Soundtracks need the --refs manifest.
+const REF_VIDEOS = [flag('ref-video1', ''), flag('ref-video2', ''), flag('ref-video3', '')].filter(Boolean);
 // Generation resolution. The shipped templates hard-code 480x864 (portrait) on every
 // ReferenceToVideo node; the node's own default is 1344x768 landscape and both accept any
 // multiple of 32 up to 16384, so this overrides it without touching the template.
@@ -177,6 +209,9 @@ function buildGraph(action) {
   if (!Array.isArray(prompts) || !TEMPLATES[prompts.length] || prompts.some((p) => typeof p !== 'string' || !p.trim())) {
     throw new Error('--prompts must be a JSON array of 3, 6 or 30 non-empty window prompt strings');
   }
+  if (REFS_FILE && (REF || REF2 || REF_AUDIOS.length || REF_VIDEOS.length)) {
+    throw new Error('--refs replaces --ref/--ref2/--ref-audio1..3/--ref-video1..3; pass only one of them');
+  }
   const wf = JSON.parse(readFileSync(TEMPLATES[prompts.length], 'utf8'));
   const loras = JSON.parse(readFileSync(LORAS_FILE, 'utf8'));
   if (!Array.isArray(loras)) throw new Error('--loras must be a JSON array of {name, strength}');
@@ -184,6 +219,9 @@ function buildGraph(action) {
   TEXT_NODES[prompts.length].forEach((id, i) => {
     wf[id].inputs.value = prompts[i];
   });
+  if (REFS_FILE) {
+    wirePerWindowRefs(wf, prompts.length);
+  } else {
   wf['2010'].inputs.image = refAsDataUri(findRef());
   if (REF2) {
     // MiniMaxH3ReferenceToVideo's ref_images input autogrows (ref_image_0..9); wire the
@@ -217,6 +255,24 @@ function buildGraph(action) {
       }
     });
   }
+  if (REF_VIDEOS.length) {
+    // Frames-only reference video on every window; VHS_LoadVideo resamples to 24 fps (H3's
+    // reference-video rate) and the 362-frame cap matches the model's trained range (~15 s).
+    if (REF_VIDEOS.length > 3) throw new Error('at most 3 reference videos (--ref-video1..3)');
+    REF_VIDEOS.forEach((name, i) => {
+      let id = String(5100 + i);
+      while (wf[id]) id = String(Number(id) + 1);
+      wf[id] = {
+        class_type: 'VHS_LoadVideo',
+        inputs: { video: name, force_rate: 24, custom_width: 0, custom_height: 0, frame_load_cap: 362, skip_first_frames: 0, select_every_nth: 1 },
+        _meta: { title: `Reference video ${i + 1}` },
+      };
+      for (const n of Object.values(wf)) {
+        if (n.class_type === 'MiniMaxH3ReferenceToVideo') n.inputs[`ref_videos.ref_video_${i}`] = [id, 0];
+      }
+    });
+  }
+  }
   if (WIDTH || HEIGHT) {
     if (!WIDTH || !HEIGHT) throw new Error('--width and --height must be given together');
     if (WIDTH % 32 || HEIGHT % 32) throw new Error('--width/--height must be multiples of 32');
@@ -232,6 +288,110 @@ function buildGraph(action) {
   wf['133'].inputs.filename_prefix = `clown_park/${RUN}`;
   wf['3063'].inputs.filename_prefix = `latents/geiru_window_director/${RUN}`;
   return wf;
+}
+
+/**
+ * Wire per-window references from the --refs manifest. Each window's ReferenceToVideo node
+ * (identified by which PrimitiveStringMultiline text node feeds its `prompt` input) gets only
+ * the images/audios listed for that window, renumbered 1-based per window: images become
+ * <Picture 1..N> and audios <Audio 1..M> in that window's prompt. LoadImage/LoadAudio nodes
+ * are deduped across windows, so a character referenced in several clips costs one node.
+ * @param {object} wf API-format graph, mutated in place
+ * @param {number} nWindows number of window prompts
+ */
+function wirePerWindowRefs(wf, nWindows) {
+  const refs = JSON.parse(readFileSync(REFS_FILE, 'utf8'));
+  if (!Array.isArray(refs) || refs.length !== nWindows) {
+    throw new Error(`--refs must be a JSON array with one entry per window (expected ${nWindows})`);
+  }
+  refs.forEach((r, i) => {
+    if (!r || typeof r !== 'object') throw new Error(`--refs entry ${i} must be an object`);
+    const images = r.images ?? [];
+    const audios = r.audios ?? [];
+    if (!Array.isArray(images) || !Array.isArray(audios)) throw new Error(`--refs entry ${i}: images/audios must be arrays`);
+    if (images.length > 10) throw new Error(`--refs window ${i}: at most 10 images (ref_image_0..9)`);
+    if (audios.length > 3) throw new Error(`--refs window ${i}: at most 3 audios (ref_audio_0..2)`);
+    const videos = r.videos ?? [];
+    if (!Array.isArray(videos)) throw new Error(`--refs entry ${i}: videos must be an array`);
+    if (videos.length > 3) throw new Error(`--refs window ${i}: at most 3 videos (ref_video_0..2)`);
+  });
+  // Map window index -> its ReferenceToVideo node, via the text node feeding its prompt input.
+  const textToWindow = new Map(TEXT_NODES[nWindows].map((id, i) => [id, i]));
+  const r2vForWindow = new Array(nWindows);
+  for (const n of Object.values(wf)) {
+    if (n.class_type !== 'MiniMaxH3ReferenceToVideo') continue;
+    const w = textToWindow.get(n.inputs?.prompt?.[0]);
+    if (w == null) throw new Error(`ReferenceToVideo node ${n.id ?? '?'} references unknown text node ${n.inputs.prompt[0]}`);
+    if (r2vForWindow[w]) throw new Error(`two ReferenceToVideo nodes claim window ${w}`);
+    r2vForWindow[w] = n;
+  }
+  if (r2vForWindow.some((n) => !n)) throw new Error(`template has fewer ReferenceToVideo nodes than ${nWindows} windows`);
+  // Drop the template's default all-windows wiring (ref_image_0 -> 2010) so each node carries
+  // only its own window's references; 2010 stays in the graph unused if every window uses --refs.
+  for (const n of Object.values(wf)) {
+    if (n.class_type !== 'MiniMaxH3ReferenceToVideo') continue;
+    for (const k of Object.keys(n.inputs)) {
+      if (k.startsWith('ref_images.') || k.startsWith('ref_audios.')) delete n.inputs[k];
+    }
+  }
+  const imageNodes = new Map(); // resolved path -> node id
+  const audioNodes = new Map(); // filename -> node id
+  const videoNodes = new Map(); // filename -> node id
+  let nextId = 6000;
+  const freeId = () => { while (wf[String(nextId)]) nextId++; return String(nextId++); };
+  refs.forEach((r, i) => {
+    const node = r2vForWindow[i];
+    (r.images ?? []).forEach((path, j) => {
+      let id = imageNodes.get(resolve(path));
+      if (!id) {
+        id = freeId();
+        wf[id] = {
+          class_type: 'LoadImageFromBase64OrUrl',
+          inputs: { image: refAsDataUri(path), on_missing: 'error' },
+          _meta: { title: `Reference ${path}` },
+        };
+        imageNodes.set(resolve(path), id);
+      }
+      node.inputs[`ref_images.ref_image_${j}`] = [id, 0];
+    });
+    (r.audios ?? []).forEach((name, j) => {
+      let id = audioNodes.get(name);
+      if (!id) {
+        id = freeId();
+        wf[id] = { class_type: 'LoadAudio', inputs: { audio: name }, _meta: { title: `Reference audio ${name}` } };
+        audioNodes.set(name, id);
+      }
+      node.inputs[`ref_audios.ref_audio_${j}`] = [id, 0];
+    });
+    (r.videos ?? []).forEach((v, j) => {
+      // String shorthand = frames only; {file, audio?} = frames + a separately uploaded
+      // soundtrack wired as the video's paired ref_video_audio entry.
+      const file = typeof v === 'string' ? v : v?.file;
+      const soundtrack = typeof v === 'object' && v !== null ? v.audio : undefined;
+      if (!file || typeof file !== 'string') throw new Error(`--refs window ${i}: videos entries need a "file"`);
+      if (soundtrack != null && typeof soundtrack !== 'string') throw new Error(`--refs window ${i}: video "audio" must be a filename`);
+      let id = videoNodes.get(file);
+      if (!id) {
+        id = freeId();
+        wf[id] = {
+          class_type: 'VHS_LoadVideo',
+          inputs: { video: file, force_rate: 24, custom_width: 0, custom_height: 0, frame_load_cap: 362, skip_first_frames: 0, select_every_nth: 1 },
+          _meta: { title: `Reference video ${file}` },
+        };
+        videoNodes.set(file, id);
+      }
+      node.inputs[`ref_videos.ref_video_${j}`] = [id, 0];
+      if (soundtrack) {
+        let aid = audioNodes.get(soundtrack);
+        if (!aid) {
+          aid = freeId();
+          wf[aid] = { class_type: 'LoadAudio', inputs: { audio: soundtrack }, _meta: { title: `Reference audio ${soundtrack}` } };
+          audioNodes.set(soundtrack, aid);
+        }
+        node.inputs[`ref_video_audios.ref_video_audio_${j}`] = [aid, 0];
+      }
+    });
+  });
 }
 
 /** Queue one prompt and return its id. */
