@@ -17,40 +17,17 @@
           "id": "qwen4-35B-A3B-uncensored",
           "name": "Qwen4 35B A3B abliterated Q4_K_M (comfyui, llama-server on Arc B70)",
           "contextWindow": 131072,
-          "maxTokens": 16384,
-          "input": ["text", "image"],
-          "reasoning": true
-        }
-      ]
-    },
-    "koboldcpp": {
-      "name": "koboldcpp (comfyui)",
-      "api": "openai-completions",
-      "baseUrl": "https://koboldcpp.ts.peteches.co.uk/v1",
-      "apiKey": "local",
-      "compat": {
-        "maxTokensField": "max_tokens",
-        "supportsUsageInStreaming": false,
-        "supportsStrictMode": false
-      },
-      "models": [
-        {
-          "id": "koboldcpp/Qwen3.8-27B-Q4_K_M",
-          "name": "Qwen3.8 27B abliterated Q4_K_M (comfyui, koboldcpp)",
-          "contextWindow": 131072,
           "maxTokens": 32768,
-          "input": ["text"],
+          "input": ["text", "image"],
           "reasoning": true,
           "thinkingLevelMap": {
             "off": "off",
             "minimal": "low",
             "low": "low",
-            "medium": "medium",
+            "medium": "high",
             "high": "high",
-            "xhigh": "high"
-          },
-          "compat": {
-            "reasoning_budget_tokens": 12288
+            "xhigh": "xhigh",
+            "max": "xhigh"
           }
         }
       ]

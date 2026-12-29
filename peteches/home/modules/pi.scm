@@ -300,10 +300,30 @@
 ;;;   R < 1.25 * M   budget becomes 0.8 * R and SHRINKS below M -- the
 ;;;                  generation cap is now the wasted half
 ;;;
+;;; A THIRD number tightens that rule, and it is the one that makes
+;;; R = 1.25 * M non-obvious.  pi also clamps the PER-TURN generation cap
+;;; against the live context estimate -- buildBaseOptions in
+;;; dist/bundle/chunks/chunk-S7SZN6Z3.js:
+;;;
+;;;   maxTokens: clampMaxTokensToContext(model, context,
+;;;              options?.maxTokens ?? model.maxTokens)
+;;;   effective_cap = min(M, contextWindow - estimate(context) - 4096)
+;;;                                                 ^ CONTEXT_SAFETY_TOKENS
+;;;
+;;; At the trigger the headroom left for a generation is therefore
+;;; R - 4096, not R, so the real safety condition is R - 4096 >= M rather
+;;; than R >= M.  Substituting the optimum: 1.25 * M - 4096 >= M, i.e.
+;;; 0.25 * M >= 4096, so R = 1.25 * M clears this ONLY when M >= 16384 --
+;;; and at exactly M = 16384 it clears with ZERO slack.  The pre-2026-12-29
+;;; sizing (M = 16384, R = 20480) sat on that knife edge: 20480 - 4096 =
+;;; 16384 = M exactly.  The current sizing leaves 40960 - 4096 = 36864 >=
+;;; 32768, i.e. 4096 tokens of slack.  Any future M BELOW 16384 needs R
+;;; above 1.25 * M, not at it.
+;;;
 ;;; CURRENT ARITHMETIC for llm/qwen4-35B-A3B-uncensored, at the optimum:
 ;;;
-;;;   M            = 16384                      (models.json)
-;;;   R            = 1.25 * M = 20480           (settings.json)
+;;;   M            = 32768                      (models.json)
+;;;   R            = 1.25 * M = 40960           (settings.json)
 ;;;   contextWindow= 131072                     (models.json -- POLICY, not
 ;;;                  the server's ceiling.  llama-server's unified KV pool is
 ;;;                  pinned at --ctx-size 262144 with q8_0 K/V caches
@@ -316,23 +336,23 @@
 ;;;                  that is how the 2026-12-09 "Context size has been
 ;;;                  exceeded" failures happened; see comfyui.scm's
 ;;;                  llama-server comment for the incident.)
-;;;   trigger      = 131072 - 20480 = 110592
-;;;   summary budget = min(floor(0.8 * 20480), 16384)
-;;;                  = min(16384, 16384) = 16384
+;;;   trigger      = 131072 - 40960 = 90112
+;;;   summary budget = min(floor(0.8 * 40960), 32768)
+;;;                  = min(32768, 32768) = 32768
 ;;;   worst case   = a prompt sitting exactly at the trigger plus a full
-;;;                  generation = 110592 + 16384 = 126976 < 131072 (the same
-;;;                  4096-token single-session margin as before), and two such
-;;;                  sessions = 253952 < the 262144 server pool.  The trigger
+;;;                  generation = 90112 + 32768 = 122880 < 131072 (an
+;;;                  8192-token single-session margin), and two such
+;;;                  sessions = 245760 < the 262144 server pool.  The trigger
 ;;;                  figure is an ESTIMATE (pi's chars/4 fallback measured up
 ;;;                  to 1.43x LOW on koboldcpp-era tokenizers); the residual
 ;;;                  risk is bounded as before -- `supportsUsageInStreaming:
 ;;;                  true' means provider-accurate counts except immediately
 ;;;                  after a compaction or context_edit entry, where the floor
-;;;                  is keepRecentTokens + summary ~= 56k, and 56k * 1.43 is
-;;;                  ~80k, well inside 131072.  A genuine overshoot is a LOUD
-;;;                  HTTP error naming the numbers, not a silent one-token
-;;;                  reply.
-;;;   summarised prefix = 110592 - 40000 (keepRecentTokens) = 70592
+;;;                  is keepRecentTokens + summary = 40000 + 32768 = 72768,
+;;;                  and 72768 * 1.43 is ~104k, well inside 131072.  A genuine
+;;;                  overshoot is a LOUD HTTP error naming the numbers, not a
+;;;                  silent one-token reply.
+;;;   summarised prefix = 90112 - 40000 (keepRecentTokens) = 50112
 ;;;                  estimated, against the 131072 declared window
 ;;;
 ;;; R history: 40960 (131072-window era, deliberately OVERSHOT the 1.25 * M
@@ -341,14 +361,68 @@
 ;;; pi retried three times -- and the chars/4 estimate was measured 1.43x LOW
 ;;; on koboldcpp's tokenizer), then 30720 (sized against the Qwen3.6 entry's
 ;;; M=24576 on the OVMS backend), then 20480 on 2026-12-09 when the backend
-;;; moved to llama-server/qwen4 and M dropped to 16384.
+;;; moved to llama-server/qwen4 and M dropped to 16384, then back to 40960
+;;; on 2026-12-29 when M rose to 32768 (see the truncation note below).
 ;;; With the 131072 window, a server pool pinned at 262144 and
-;;; provider-accurate usage, the optimum is correct and safe -- 126976 of
-;;; 131072 used in the worst case, with 4096 tokens of margin.  Do not
-;;; "restore slack" by raising R again without re-deriving it: R = 32768
-;;; against this window would put the trigger at 98304 and the worst case
-;;; at 114688, buying nothing but a lower usable window, since the budget
+;;; provider-accurate usage, the optimum is correct and safe -- 122880 of
+;;; 131072 used in the worst case, with 8192 tokens of margin.  Do not
+;;; "restore slack" by raising R past 1.25 * M without re-deriving it: any
+;;; such R buys nothing but a lower usable window, since the summary budget
 ;;; is M either way.
+;;;
+;;; WHY M ROSE TO 32768 (2026-12-29): ten turns in pi session 01a2b9ec
+;;; (2026-12-27..28, the proxmox3 LUKS work) came back `stopReason: length'
+;;; with usage.output exactly 16384 and a content array holding ONE
+;;; thinking block -- 54k-64k reasoning chars, zero text, zero tool calls.
+;;; The model spent the entire output budget reasoning and never reached an
+;;; answer, so pi printed "Response was truncated before completion." and
+;;; failed every pending tool call.  This was NOT the server's doing:
+;;; `truncated = 0' on every slot release in /var/log/llama-server, and the
+;;; 262144 / --kv-unified / q8_0 sizing is sound.  Nothing caps thinking on
+;;; this backend -- the Qwen4 chat template exposes only enable_thinking and
+;;; reasoning_effort and carries no budget variable, `reasoning_budget' and
+;;; `thinking_token_budget' are both ignored per-request, and pi sends no
+;;; budget at all because the llm provider's compat declares neither
+;;; supportsThinkingTokenBudget nor thinkingTokenBudgetField.  Nor is
+;;; reasoning_effort a length cap: the template uses it only to choose the
+;;; thinking prefill token.  M is therefore the only ceiling on reasoning,
+;;; and 16384 was too small for a thinking model on a hard agentic turn.
+;;; R follows M at 1.25 * M, as always.
+;;;
+;;; The same investigation found the Qwen4 template rejects every
+;;; reasoning_effort outside off/low/high/xhigh with HTTP 400 -- pi has seven
+;;; levels, so minimal/medium/max would have failed outright.  models.json
+;;; now carries a thinkingLevelMap folding those onto low/high/xhigh.  That
+;;; map does more than dodge the 400: getSupportedThinkingLevels in
+;;; dist/bundle/chunks/chunk-RCZIEVGO.js EXCLUDES xhigh and max unless the
+;;; map carries an entry for them, so before this change pi treated both as
+;;; unsupported and clampThinkingLevel folded them downward.  They are now
+;;; advertised and mapped.
+;;;
+;;; A behaviour change that comes with raising M, recorded because it is
+;;; not obvious: pi classifies a length stop as RECOVERABLE only when
+;;; `usage.output < M` (isRecoverableLength).  Every one of the ten failing
+;;; turns had output == M exactly, so not one of them took the recovery
+;;; path -- they fell through to the plain "Response was truncated before
+;;; completion." message and their tool calls were failed outright.  With
+;;; M = 32768 a length stop below the new M does qualify as recoverable,
+;;; so pi's overflow/recovery path now engages in cases where it previously
+;;; did not.  Benign and arguably desirable, but it is a real change in
+;;; behaviour from this edit.
+;;;
+;;; The koboldcpp provider entry was REMOVED in this same change, along with
+;;; its compaction override in settings.json.  koboldcpp is retired --
+;;; comfyui.scm records the retirement and :8088 refuses connections -- so
+;;; that entry advertised a model whose endpoint was dead, and pi would have
+;;; offered it in model cycling.  Two dead keys went with it: its
+;;; compat.reasoning_budget_tokens (that key appears nowhere in
+;;; pi-coding-agent 0.87.1's dist, so it never did anything) and its
+;;; thinkingLevelMap, which was missing a "max" key.  Nothing else in the
+;;; repo referenced the provider id; peteches/home/modules/ai.scm talks to
+;;; koboldcpp through its own config and is itself orphaned (no host
+;;; includes it), and koboldcpp-service-type is wired into no system.  The
+;;; koboldcpp.ts.peteches.co.uk Caddy vhost still exists and now proxies to
+;;; nothing -- removing it is a separate change.
 ;;;
 ;;; koboldcpp's override (reserveTokens 49152) is unchanged and is sized by
 ;;; the other half of the rule: it sets that model's summarisation output

@@ -6,8 +6,7 @@
   "defaultThinkingLevel": "low",
   "compaction": {
     "modelOverrides": {
-      "llm/qwen4-35B-A3B-uncensored": { "reserveTokens": 20480, "keepRecentTokens": 40000 },
-      "koboldcpp/koboldcpp/Qwen3.8-27B-Q4_K_M": { "reserveTokens": 49152 }
+      "llm/qwen4-35B-A3B-uncensored": { "reserveTokens": 40960, "keepRecentTokens": 40000 }
     }
   }
 }
