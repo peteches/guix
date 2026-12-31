@@ -118,14 +118,13 @@
 ;; interpolated chunk text into SQL, so one U+0000 in a Pyramid extraction ended the statement and
 ;; rolled the batch back (95 of 127 chunks), and its plain FTS5 INSERT made any re-ingest of an
 ;; indexed document fail with "constraint failed" (0 of 127). Both are pinned by unit tests.
-;; Pinned commit f43ba08 (0.5.17): the RulesLawyerPy LangGraph rewrite lands — the whole
-;; bots/RulesLawyerPy tree (graph, Discord transport, outbox, evals), the §7 campaign ingest
-;; (src/lib/rag-campaign.mjs, scripts/rag-ingest.mjs, bots/RulesLawyer/library/campaign/),
-;; AGENTS.md's RulesLawyerPy section and the plan/notes docs.  This commit is what the sibling
+;; Pinned commit 7ca409e (0.5.18): the RulesLawyerPy research-loop bounds — round cap,
+;; repeat detector, doc-id-prefix collection filtering, late-answer delivery (the
+;; 2026-12-31 Votann incident).  This commit is what the sibling
 ;; (peteches packages ruleslawyer-py) fetches from the same origin — the two pins move together,
 ;; which is why ai-bots-checkout-hash below is now a shared define-public instead of an inline
-;; literal.  On top of fc8f320 (0.5.16).
-(define-public ai-bots-commit "f43ba08a4135ada33055ea9247d75acab63e7b69")
+;; literal.  On top of f43ba08 (0.5.17).
+(define-public ai-bots-commit "7ca409ec4a3d7695bb005e6f075bdb8cec6ef377")
 
 ;; The checkout digest for ai-bots-commit above, shared with (peteches packages ruleslawyer-py),
 ;; which pins the same commit of the same origin.  The ritual is unchanged — poison THIS value
@@ -134,7 +133,7 @@
 ;; commit bump needs it, a version bump alone does not move the digest.  See the long comment
 ;; inside the package's origin below for the measured traps (base32 alphabet, all-zero poison,
 ;; stale-hash silent reuse).
-(define-public ai-bots-checkout-hash "0cg3g9s37m1cc3jq66v99xiwaa3f4sl81ld4iybw0g5djj6c3idh")
+(define-public ai-bots-checkout-hash "05687ikys9iib4kd47xbb94g2dax8zrrswcm6f2szjpbacjba81r")
 
 (define-public ai-bots
   (package
@@ -145,7 +144,7 @@
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
     ;; 0.5.17: the RulesLawyerPy commit (f43ba08) — additive for Tiffany (her code is untouched),
     ;; but the version must move so the pinned commit and the store path move together.
-    (version "0.5.17")
+    (version "0.5.18")
     (source
      (origin
        (method git-fetch)

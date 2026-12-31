@@ -104,7 +104,7 @@
 (define-public ruleslawyer-py
   (package
     (name "ruleslawyer-py")
-    (version "0.1.0")
+    (version "0.1.1")
     (source
      (origin
        (method git-fetch)
