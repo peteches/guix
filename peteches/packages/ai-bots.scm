@@ -124,7 +124,11 @@
 ;; (peteches packages ruleslawyer-py) fetches from the same origin — the two pins move together,
 ;; which is why ai-bots-checkout-hash below is now a shared define-public instead of an inline
 ;; literal.  On top of f43ba08 (0.5.17).
-(define-public ai-bots-commit "7ca409ec4a3d7695bb005e6f075bdb8cec6ef377")
+;; Pinned commit 1b59cfa (0.5.19): the collection tagging pass — src/lib/rag-collections.mjs,
+;; scripts/tag-collections.mjs (idempotent metadata back-fill) and rag-ingest.mjs tagging every
+;; new chunk.  scripts/ ships in this package (see the install-plan note below), which is why the
+;; pin has to move for a change that only touches an operator script.  On top of 7ca409e (0.5.18).
+(define-public ai-bots-commit "1b59cfab3b06e2b7afbaa9e51e6b32b4520b8032")
 
 ;; The checkout digest for ai-bots-commit above, shared with (peteches packages ruleslawyer-py),
 ;; which pins the same commit of the same origin.  The ritual is unchanged — poison THIS value
@@ -133,7 +137,7 @@
 ;; commit bump needs it, a version bump alone does not move the digest.  See the long comment
 ;; inside the package's origin below for the measured traps (base32 alphabet, all-zero poison,
 ;; stale-hash silent reuse).
-(define-public ai-bots-checkout-hash "05687ikys9iib4kd47xbb94g2dax8zrrswcm6f2szjpbacjba81r")
+(define-public ai-bots-checkout-hash "0bv3xxrc87vaqmfgc90i9ij2h3931mz0rmkvcj1jxi9xfnp3v9an")
 
 (define-public ai-bots
   (package
@@ -144,7 +148,7 @@
     ;; bumping here is also how the running service gets forced to notice.  Never goes backwards or stays put.
     ;; 0.5.17: the RulesLawyerPy commit (f43ba08) — additive for Tiffany (her code is untouched),
     ;; but the version must move so the pinned commit and the store path move together.
-    (version "0.5.18")
+    (version "0.5.19")
     (source
      (origin
        (method git-fetch)
