@@ -107,6 +107,7 @@
   #:use-module (gnu services web)            ;; nginx-service-type
   #:use-module (peteches systems vm-base)
   #:use-module (peteches home configs agents-peteches)
+  #:use-module (peteches packages ruleslawyer-py)
   #:use-module (peteches services ai-bots)
   #:use-module (peteches services alloy)
   #:use-module (peteches services firewall)
@@ -312,6 +313,41 @@
                                                           "RULESLAWYER_DATA_DIR=/var/lib/ruleslawyer-ai"))
                                            (data-dir "/var/lib/ruleslawyer-ai")
                                            (log-file "/var/log/ruleslawyer-ai.log")
+                                           (user "peteches")
+                                           (group "users")
+                                           (manage-account? #f)
+                                           (home "/home/peteches"))
+                                   ;; ruleslawyerpy — the same Discord bot rewritten on LangGraph (plan §9,
+                                   ;; bots/RulesLawyerPy in the pinned commit), packaged by (peteches packages
+                                   ;; ruleslawyer-py): that package fetches the SAME ai-bots commit as the ai-bots
+                                   ;; package (shared commit and digest defines) and installs only the Python tree
+                                   ;; plus the Node persona file config.json quotes.  It shares this bot's dataDir,
+                                   ;; so both write the SAME /var/lib/ruleslawyer-ai/rag-index.sqlite3 —
+                                   ;; consistency is structural, not configured — and the SAME Discord token, which
+                                   ;; is why only one of the two services may run at a time: two consumers on one
+                                   ;; token answer every mention twice (the Discord equivalent of the Telegram 409
+                                   ;; above).  Cutover: both stanzas coexist in this config; the Node service is
+                                   ;; stopped by hand once this one verifies, and rollback is `herd stop
+                                   ;; aibots-ruleslawyerpy && herd start aibots-ruleslawyer'.
+                                   ;; name is the directory name lowercased with NO hyphen for the same reason as
+                                   ;; above — here it also picks the launcher (ruleslawyer-py/bin/ruleslawyerpy) and
+                                   ;; the env-var prefix, which would be RULESLAWYERPY_ — so RULESLAWYER_DATA_DIR is
+                                   ;; set explicitly in `environment': the Python bot's config.json reads
+                                   ;; RULESLAWYER_DATA_DIR, and the service's auto-derived prefix
+                                   ;; (RULESLAWYERPY_DATA_DIR) is not what it reads.
+                                   (ai-bot (inherit %tiffany-bot)
+                                           (name "ruleslawyerpy")
+                                           (dir "RulesLawyerPy")
+                                           (package ruleslawyer-py)
+                                           (documentation
+                                            "RulesLawyerPy - Peteches' Discord rules lawyer, LangGraph rewrite: answers rules questions from the extracted rulebook library (hybrid semantic + full-text search, grep, read_file), citing the file and rule text it used.")
+                                           (secrets '("DISCORD_TOKEN=/run/secrets/ruleslawyer-ai-discord-token"))
+                                           (environment '("LLM_URL=https://llm.ts.peteches.co.uk/v1"
+                                                               "LLM_MODEL=qwen4-35B-A3B-uncensored"
+                                                               "LLM_KEY=local"
+                                                               "RULESLAWYER_DATA_DIR=/var/lib/ruleslawyer-ai"))
+                                           (data-dir "/var/lib/ruleslawyer-ai")
+                                           (log-file "/var/log/ruleslawyerpy.log")
                                            (user "peteches")
                                            (group "users")
                                            (manage-account? #f)
